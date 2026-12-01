@@ -1,0 +1,6 @@
+{
+  "appId": "com.skyslingers.tv",
+  "appName": "Sky Slingers",
+  "webDir": "www",
+  "bundledWebRuntime": false
+}
