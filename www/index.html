@@ -1,1 +1,2462 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Sky Slingers — TV Edition (v2.7 Mi TV Launcher & Remote Fix)</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #0f172a;
+      font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+      color: #f8fafc;
+    }
+    #gameCanvas {
+      display: block;
+      width: 100vw;
+      height: 100vh;
+    }
+    /* High-visibility 1080p TV Overlay Modal */
+    #overlayModal {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.90);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      z-index: 20;
+      padding: 24px;
+    }
+    #overlayModal.hidden {
+      display: none;
+    }
+    .modal-card {
+      background: #1e293b;
+      border: 4px solid #38bdf8;
+      border-radius: 20px;
+      padding: 28px 36px;
+      max-width: 1160px;
+      width: 94%;
+      text-align: center;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.72);
+    }
+    .modal-title {
+      font-size: 42px;
+      font-weight: 800;
+      letter-spacing: 1px;
+      margin-bottom: 8px;
+      color: #facc15;
+    }
+    .modal-subtitle {
+      font-size: 22px;
+      color: #cbd5e1;
+      margin-bottom: 18px;
+    }
+    .world-tabs {
+      display: flex;
+      justify-content: center;
+      gap: 12px;
+      margin-bottom: 18px;
+      flex-wrap: wrap;
+    }
+    .world-pill {
+      padding: 8px 18px;
+      border-radius: 999px;
+      font-size: 18px;
+      font-weight: 700;
+      background: #334155;
+      color: #94a3b8;
+      border: 2px solid #475569;
+    }
+    .world-pill.active {
+      background: #0284c7;
+      color: #ffffff;
+      border-color: #facc15;
+    }
+    .level-grid {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 14px;
+      margin-bottom: 22px;
+    }
+    .tv-btn {
+      background: #334155;
+      color: #f8fafc;
+      border: 3px solid #64748b;
+      border-radius: 14px;
+      padding: 16px 12px;
+      font-size: 20px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: transform 0.1s ease, border-color 0.1s ease, background 0.1s ease;
+      position: relative;
+    }
+    .tv-btn.focused, .tv-btn:focus {
+      background: #0284c7;
+      border-color: #facc15;
+      transform: scale(1.06);
+      outline: none;
+      box-shadow: 0 0 0 4px rgba(250, 204, 21, 0.45);
+    }
+    .tv-btn.hard {
+      border-color: #f97316;
+    }
+    .tv-btn.boss {
+      border-color: #ef4444;
+    }
+    .tv-btn.locked {
+      background: #1e293b;
+      color: #64748b;
+      border-color: #334155;
+      opacity: 0.72;
+    }
+    .tv-btn.locked.focused, .tv-btn.locked:focus {
+      background: #334155;
+      border-color: #94a3b8;
+      box-shadow: 0 0 0 4px rgba(148, 163, 184, 0.35);
+    }
+    .tv-btn.cleared::after {
+      content: '★';
+      position: absolute;
+      top: 6px;
+      right: 10px;
+      color: #facc15;
+      font-size: 18px;
+    }
+    .tv-btn.locked::after {
+      content: '🔒';
+      position: absolute;
+      top: 6px;
+      right: 10px;
+      font-size: 16px;
+    }
+    .modal-actions {
+      display: flex;
+      justify-content: center;
+      gap: 20px;
+      flex-wrap: wrap;
+    }
+    .action-btn {
+      min-width: 220px;
+      padding: 16px 28px;
+      font-size: 24px;
+    }
+  </style>
+</head>
+<body>
 
+<canvas id="gameCanvas" tabindex="0"></canvas>
+
+<div id="overlayModal" class="hidden">
+  <div class="modal-card">
+    <div id="modalTitle" class="modal-title">SKY SLINGERS — 100 FORTRESSES</div>
+    <div id="modalSubtitle" class="modal-subtitle">Use D-Pad to Navigate  |  Clear each stage to unlock the next</div>
+    <div id="worldTabs" class="world-tabs"></div>
+    <div id="levelGrid" class="level-grid"></div>
+    <div id="modalActions" class="modal-actions"></div>
+  </div>
+</div>
+
+<script>
+(() => {
+  // =========================================================================
+  // 100% OFFLINE PROCEDURAL WEB AUDIO ENGINE (Zero external MP3/WAV files)
+  // =========================================================================
+  const SoundFX = (() => {
+    let ctx = null;
+    let muted = false;
+    let noiseBuffer = null;
+
+    function init() {
+      if (!ctx) {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (AudioCtx) {
+          ctx = new AudioCtx();
+          const sampleRate = ctx.sampleRate;
+          const length = Math.floor(sampleRate * 1.5);
+          noiseBuffer = ctx.createBuffer(1, length, sampleRate);
+          const data = noiseBuffer.getChannelData(0);
+          for (let i = 0; i < length; i++) {
+            data[i] = Math.random() * 2 - 1;
+          }
+        }
+      }
+      if (ctx && ctx.state === 'suspended') {
+        ctx.resume().catch(() => {});
+      }
+    }
+
+    function toggleMute() {
+      muted = !muted;
+      if (!muted) {
+        init();
+        playUI();
+      }
+      return muted;
+    }
+
+    function isMuted() {
+      return muted;
+    }
+
+    function playTone(freqStart, freqEnd, duration, type = 'sine', gainVal = 0.25, delay = 0) {
+      if (muted) return;
+      init();
+      if (!ctx) return;
+
+      const t0 = ctx.currentTime + delay;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freqStart, t0);
+      if (freqEnd !== freqStart) {
+        osc.frequency.exponentialRampToValueAtTime(Math.max(20, freqEnd), t0 + duration);
+      }
+
+      gain.gain.setValueAtTime(gainVal, t0);
+      gain.gain.exponentialRampToValueAtTime(0.001, t0 + duration);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t0);
+      osc.stop(t0 + duration + 0.01);
+    }
+
+    function playNoise(duration, filterType, filterFreq, gainVal = 0.3, delay = 0) {
+      if (muted) return;
+      init();
+      if (!ctx || !noiseBuffer) return;
+
+      const t0 = ctx.currentTime + delay;
+      const src = ctx.createBufferSource();
+      src.buffer = noiseBuffer;
+
+      const filter = ctx.createBiquadFilter();
+      filter.type = filterType;
+      filter.frequency.setValueAtTime(filterFreq, t0);
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(gainVal, t0);
+      gain.gain.exponentialRampToValueAtTime(0.001, t0 + duration);
+
+      src.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      src.start(t0);
+      src.stop(t0 + duration + 0.01);
+    }
+
+    function playAimTick(pitchFactor = 1.0) {
+      playTone(260 * pitchFactor, 320 * pitchFactor, 0.045, 'triangle', 0.12);
+    }
+
+    function playUI() {
+      playTone(520, 680, 0.07, 'sine', 0.16);
+    }
+
+    function playLocked() {
+      playTone(180, 120, 0.12, 'sawtooth', 0.22, 0);
+      playTone(150, 100, 0.14, 'sawtooth', 0.22, 0.09);
+    }
+
+    function playLaunch(birdType) {
+      playTone(140, 420, 0.18, 'triangle', 0.28);
+      if (birdType === 'BLUE') {
+        playTone(760, 1120, 0.12, 'sine', 0.22, 0.05);
+      } else if (birdType === 'YELLOW') {
+        playTone(540, 960, 0.16, 'sawtooth', 0.18, 0.04);
+      } else if (birdType === 'BLACK') {
+        playTone(210, 120, 0.24, 'square', 0.22, 0.03);
+      } else if (birdType === 'ORANGE') {
+        playTone(380, 620, 0.18, 'triangle', 0.24, 0.04);
+      } else {
+        playTone(460, 690, 0.15, 'sine', 0.22, 0.04);
+      }
+    }
+
+    function playAbility(birdType) {
+      if (birdType === 'BLUE') {
+        playTone(780, 1240, 0.12, 'sine', 0.24, 0);
+        playTone(920, 1420, 0.12, 'sine', 0.22, 0.04);
+        playTone(1080, 1650, 0.14, 'sine', 0.20, 0.08);
+      } else if (birdType === 'YELLOW') {
+        playTone(340, 1380, 0.26, 'sawtooth', 0.24, 0);
+        playNoise(0.22, 'bandpass', 1400, 0.22, 0);
+      } else if (birdType === 'BLACK') {
+        playTone(620, 110, 0.32, 'sawtooth', 0.28, 0);
+      } else if (birdType === 'ORANGE') {
+        playTone(150, 38, 0.48, 'sine', 0.42, 0);
+        playNoise(0.45, 'lowpass', 480, 0.38, 0);
+      }
+    }
+
+    function playBirdChirp(role = 'sentry') {
+      if (muted || !ctx || ctx.state !== 'running') return;
+      if (role === 'sentry') {
+        const base = 1650 + Math.random() * 450;
+        playTone(base, base * 1.38, 0.065, 'sine', 0.09, 0);
+        playTone(base * 1.15, base * 1.52, 0.075, 'sine', 0.09, 0.085);
+      } else if (role === 'armored') {
+        const base = 1150 + Math.random() * 250;
+        playTone(base, base * 1.32, 0.07, 'triangle', 0.10, 0);
+        playTone(base * 1.25, base * 0.92, 0.08, 'triangle', 0.10, 0.075);
+        playTone(base * 1.05, base * 1.40, 0.07, 'sine', 0.09, 0.155);
+      } else {
+        const base = 820 + Math.random() * 180;
+        playTone(base, base * 1.35, 0.10, 'triangle', 0.11, 0);
+        playTone(base * 1.28, base * 0.85, 0.11, 'sine', 0.10, 0.11);
+      }
+    }
+
+    function playBirdHurt(role = 'sentry') {
+      if (muted) return;
+      init();
+      if (!ctx) return;
+
+      if (role === 'sentry') {
+        playTone(1550, 680, 0.12, 'sawtooth', 0.22, 0);
+        playTone(980, 1480, 0.09, 'triangle', 0.20, 0.10);
+      } else if (role === 'armored') {
+        playTone(880, 420, 0.10, 'square', 0.20, 0);
+        playTone(1120, 520, 0.15, 'sawtooth', 0.24, 0.04);
+      } else {
+        playTone(680, 290, 0.18, 'sawtooth', 0.28, 0);
+        playTone(540, 240, 0.16, 'square', 0.22, 0.12);
+      }
+    }
+
+    function playTargetPop(role = 'sentry') {
+      if (muted) return;
+      init();
+      if (!ctx) return;
+
+      if (role === 'chief') {
+        playTone(620, 210, 0.22, 'sawtooth', 0.30, 0);
+        playTone(520, 960, 0.16, 'triangle', 0.26, 0.14);
+        playNoise(0.24, 'bandpass', 1200, 0.22, 0.05);
+      } else {
+        playTone(960, 360, 0.15, 'sawtooth', 0.26, 0);
+        playTone(640, 1180, 0.15, 'triangle', 0.24, 0.10);
+        playNoise(0.18, 'bandpass', 1500, 0.18, 0.04);
+      }
+    }
+
+    function playTNTExplosion() {
+      playTone(110, 28, 0.55, 'sawtooth', 0.48, 0);
+      playNoise(0.55, 'lowpass', 520, 0.45, 0);
+    }
+
+    function playSplash() {
+      playNoise(0.32, 'bandpass', 880, 0.26, 0);
+      playTone(320, 140, 0.18, 'sine', 0.16, 0);
+    }
+
+    function playHit(mat, destroyed = false) {
+      if (mat === 'tnt') {
+        playTNTExplosion();
+        return;
+      }
+      if (mat === 'glass') {
+        playNoise(destroyed ? 0.26 : 0.11, 'highpass', 2400, destroyed ? 0.30 : 0.16);
+        playTone(destroyed ? 1850 : 1450, 920, 0.09, 'sine', 0.14);
+      } else if (mat === 'wood') {
+        playNoise(destroyed ? 0.24 : 0.10, 'bandpass', 620, destroyed ? 0.32 : 0.18);
+        playTone(230, 95, 0.12, 'triangle', 0.22);
+      } else if (mat === 'stone' || mat === 'iron') {
+        playNoise(destroyed ? 0.32 : 0.14, 'lowpass', 380, destroyed ? 0.38 : 0.22);
+        playTone(mat === 'iron' ? 290 : 135, mat === 'iron' ? 140 : 52, 0.16, 'square', 0.24);
+      }
+    }
+
+    function playWin() {
+      const notes = [523.25, 659.25, 783.99, 1046.50];
+      notes.forEach((n, idx) => {
+        playTone(n, n * 1.02, 0.22, 'triangle', 0.26, idx * 0.11);
+      });
+    }
+
+    function playLose() {
+      const notes = [392.00, 349.23, 311.13, 261.63];
+      notes.forEach((n, idx) => {
+        playTone(n, n * 0.96, 0.26, 'sawtooth', 0.18, idx * 0.14);
+      });
+    }
+
+    return {
+      init,
+      toggleMute,
+      isMuted,
+      playAimTick,
+      playUI,
+      playLocked,
+      playLaunch,
+      playAbility,
+      playBirdChirp,
+      playBirdHurt,
+      playTNTExplosion,
+      playSplash,
+      playHit,
+      playTargetPop,
+      playWin,
+      playLose
+    };
+  })();
+
+  const canvas = document.getElementById('gameCanvas');
+  const ctx = canvas.getContext('2d');
+
+  // Keep WebView focus locked onto the game canvas for Mi TV remote events
+  window.addEventListener('load', () => {
+    window.focus();
+    canvas.focus();
+  });
+  document.addEventListener('click', () => {
+    SoundFX.init();
+    canvas.focus();
+  });
+
+  const W = 1920;
+  const H = 1080;
+  const GROUND_Y = 930;
+  const SLING_X = 290;
+  const SLING_Y = 740;
+
+  function resizeCanvas() {
+    canvas.width = W;
+    canvas.height = H;
+  }
+  resizeCanvas();
+  window.addEventListener('resize', resizeCanvas);
+
+  // Bird Archetypes (Player Projectiles)
+  const BIRD_TYPES = {
+    RED: {
+      name: 'Red Classic',
+      abilityLabel: 'NONE',
+      color: '#ef4444',
+      accent: '#fecaca',
+      radius: 24,
+      mass: 1.0,
+      restitution: 0.42,
+      dmgMult: { glass: 1.0, wood: 1.0, stone: 1.0, iron: 0.6, tnt: 2.0 }
+    },
+    BLUE: {
+      name: 'Swift Blue',
+      abilityLabel: 'SPLIT SHOT',
+      color: '#38bdf8',
+      accent: '#e0f2fe',
+      radius: 19,
+      mass: 0.72,
+      restitution: 0.55,
+      dmgMult: { glass: 1.9, wood: 0.85, stone: 0.55, iron: 0.4, tnt: 2.0 }
+    },
+    YELLOW: {
+      name: 'Dash Yellow',
+      abilityLabel: 'SPEED SURGE',
+      color: '#facc15',
+      accent: '#fef9c3',
+      radius: 23,
+      mass: 1.0,
+      restitution: 0.35,
+      dmgMult: { glass: 1.3, wood: 2.1, stone: 0.7, iron: 0.65, tnt: 2.0 }
+    },
+    BLACK: {
+      name: 'Boulder Black',
+      abilityLabel: 'SLAM DROP',
+      color: '#1e293b',
+      accent: '#f97316',
+      radius: 30,
+      mass: 2.25,
+      restitution: 0.2,
+      dmgMult: { glass: 1.6, wood: 1.5, stone: 2.3, iron: 1.85, tnt: 2.5 }
+    },
+    ORANGE: {
+      name: 'Boom Orange',
+      abilityLabel: 'SHOCKWAVE',
+      color: '#fb923c',
+      accent: '#ffedd5',
+      radius: 25,
+      mass: 1.25,
+      restitution: 0.45,
+      dmgMult: { glass: 1.5, wood: 1.4, stone: 1.3, iron: 1.35, tnt: 2.5 }
+    }
+  };
+
+  // Structural Material Specs
+  const MATERIALS = {
+    glass: { color: 'rgba(125, 211, 252, 0.72)', border: '#e0f2fe', hp: 45,  density: 0.7, restitution: 0.35 },
+    wood:  { color: '#b45309',                    border: '#fcd34d', hp: 95,  density: 1.0, restitution: 0.28 },
+    stone: { color: '#64748b',                    border: '#cbd5e1', hp: 185, density: 2.0, restitution: 0.15 },
+    iron:  { color: '#334155',                    border: '#94a3b8', hp: 290, density: 2.8, restitution: 0.10 },
+    tnt:   { color: '#dc2626',                    border: '#fef08a', hp: 22,  density: 0.9, restitution: 0.25 }
+  };
+
+  // Caged Rival Birds Inside Complex Buildings
+  const TARGET_ROLES = {
+    sentry:  { color: '#a855f7', crest: '#f3e8ff', beak: '#facc15', hp: 42, label: 'Sentry' },
+    armored: { color: '#10b981', crest: '#d1fae5', beak: '#fb923c', hp: 68, label: 'Armored' },
+    chief:   { color: '#e11d48', crest: '#ffe4e6', beak: '#facc15', hp: 92, label: 'Chief' }
+  };
+
+  // 5 Scenic Worlds: Seas, Shores, City Skylines, Rain & Snow
+  const WORLDS = [
+    {
+      name: 'World 1: Emerald Coast & Harbor',
+      skyTop: '#0369a1', skyMid: '#38bdf8', skyBot: '#e0f2fe',
+      sunColor: '#fde047', sunX: 1580, sunY: 185, sunR: 56,
+      cloudColor: 'rgba(255, 255, 255, 0.88)',
+      citySilhouette: '#0c4a6e', cityWindow: 'rgba(254, 240, 138, 0.55)',
+      seaTop: '#0284c7', seaBot: '#0369a1', foamColor: 'rgba(255, 255, 255, 0.75)',
+      shoreTop: '#fde047', shoreMid: '#eab308', turf: '#16a34a', soil: '#78350f',
+      weather: 'CLEAR', windX: 0.6,
+      hasSea: true, shoreStartX: 540, shoreEndX: 980
+    },
+    {
+      name: 'World 2: Monsoon Metropolis',
+      skyTop: '#0f172a', skyMid: '#1e293b', skyBot: '#475569',
+      sunColor: null, sunX: 0, sunY: 0, sunR: 0,
+      cloudColor: 'rgba(148, 163, 184, 0.55)',
+      citySilhouette: '#090d16', cityWindow: 'rgba(250, 204, 21, 0.85)',
+      seaTop: '#0f766e', seaBot: '#115e59', foamColor: 'rgba(204, 251, 241, 0.65)',
+      shoreTop: '#94a3b8', shoreMid: '#64748b', turf: '#0d9488', soil: '#1e293b',
+      weather: 'RAIN', windX: -2.4,
+      hasSea: true, shoreStartX: 520, shoreEndX: 960
+    },
+    {
+      name: 'World 3: Golden Bay & Sunset City',
+      skyTop: '#7c2d12', skyMid: '#ea580c', skyBot: '#fed7aa',
+      sunColor: '#fb923c', sunX: 1520, sunY: 230, sunR: 72,
+      cloudColor: 'rgba(254, 215, 170, 0.72)',
+      citySilhouette: '#431407', cityWindow: 'rgba(253, 224, 71, 0.78)',
+      seaTop: '#0e7490', seaBot: '#164e63', foamColor: 'rgba(254, 243, 199, 0.80)',
+      shoreTop: '#fcd34d', shoreMid: '#d97706', turf: '#ca8a04', soil: '#451a03',
+      weather: 'CLEAR', windX: 0.9,
+      hasSea: true, shoreStartX: 530, shoreEndX: 970
+    },
+    {
+      name: 'World 4: Alpine Snow Spire City',
+      skyTop: '#1e293b', skyMid: '#475569', skyBot: '#cbd5e1',
+      sunColor: '#f8fafc', sunX: 1600, sunY: 170, sunR: 48,
+      cloudColor: 'rgba(241, 245, 249, 0.82)',
+      citySilhouette: '#1e293b', cityWindow: 'rgba(125, 211, 252, 0.82)',
+      seaTop: '#1d4ed8', seaBot: '#1e3a8a', foamColor: 'rgba(248, 250, 252, 0.88)',
+      shoreTop: '#f8fafc', shoreMid: '#cbd5e1', turf: '#e2e8f0', soil: '#334155',
+      weather: 'SNOW', windX: -0.9,
+      hasSea: true, shoreStartX: 550, shoreEndX: 990
+    },
+    {
+      name: 'World 5: Stormy Obsidian Sea',
+      skyTop: '#09090b', skyMid: '#31102f', skyBot: '#881337',
+      sunColor: null, sunX: 0, sunY: 0, sunR: 0,
+      cloudColor: 'rgba(136, 19, 55, 0.45)',
+      citySilhouette: '#09090b', cityWindow: 'rgba(244, 63, 94, 0.85)',
+      seaTop: '#1e1b4b', seaBot: '#09090b', foamColor: 'rgba(253, 164, 175, 0.65)',
+      shoreTop: '#71717a', shoreMid: '#3f3f46', turf: '#be123c', soil: '#18181b',
+      weather: 'HEAVY_RAIN', windX: -3.2,
+      hasSea: true, shoreStartX: 520, shoreEndX: 960
+    }
+  ];
+
+  const SKYLINE_BUILDINGS = (() => {
+    const bldgs = [];
+    let x = 20;
+    let idx = 0;
+    while (x < W + 80) {
+      const w = 68 + ((idx * 37) % 64);
+      const h = 150 + ((idx * 73) % 210);
+      const hasSpire = idx % 3 === 0;
+      const hasRoofTank = idx % 4 === 1;
+      const cols = Math.max(2, Math.floor((w - 18) / 18));
+      const rows = Math.max(3, Math.floor((h - 24) / 24));
+      const litMask = [];
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          litMask.push(((idx * 13 + r * 7 + c * 5) % 3) !== 0);
+        }
+      }
+      bldgs.push({ x, w, h, hasSpire, hasRoofTank, cols, rows, litMask });
+      x += w - 8;
+      idx++;
+    }
+    return bldgs;
+  })();
+
+  const CLOUDS = [
+    { x: 180,  y: 165, scale: 1.15, speed: 0.22 },
+    { x: 560,  y: 120, scale: 0.90, speed: 0.16 },
+    { x: 960,  y: 190, scale: 1.30, speed: 0.25 },
+    { x: 1380, y: 135, scale: 1.05, speed: 0.19 },
+    { x: 1760, y: 210, scale: 0.95, speed: 0.21 }
+  ];
+
+  const WEATHER_PARTICLES = Array.from({ length: 160 }, (_, i) => ({
+    x: (i * 197) % W,
+    y: (i * 131) % GROUND_Y,
+    speedY: 4 + (i % 7) * 1.4,
+    size: 2 + (i % 4),
+    driftPhase: i * 0.4
+  }));
+
+  let waterSplashes = [];
+  let speechBubbles = [];
+
+  const HANDCRAFTED_LEVELS = [
+    {
+      id: 1, name: '1. Harbor Outpost', difficulty: 'NORMAL',
+      birds: ['RED', 'RED', 'RED'],
+      blocks: [
+        { x: 1180, y: 800, w: 32, h: 130, mat: 'wood' },
+        { x: 1410, y: 800, w: 32, h: 130, mat: 'wood' },
+        { x: 1165, y: 768, w: 292, h: 32, mat: 'wood' },
+        { x: 1230, y: 668, w: 26, h: 100, mat: 'glass' },
+        { x: 1370, y: 668, w: 26, h: 100, mat: 'glass' },
+        { x: 1220, y: 640, w: 186, h: 28, mat: 'glass' }
+      ],
+      targets: [
+        { x: 1311, y: 902, r: 26, role: 'sentry' },
+        { x: 1311, y: 740, r: 24, role: 'armored' }
+      ]
+    },
+    {
+      id: 2, name: '2. Crystal Aviary', difficulty: 'NORMAL',
+      birds: ['BLUE', 'RED', 'BLUE'],
+      blocks: [
+        { x: 1150, y: 790, w: 26, h: 140, mat: 'glass' },
+        { x: 1330, y: 790, w: 28, h: 140, mat: 'wood' },
+        { x: 1510, y: 790, w: 26, h: 140, mat: 'glass' },
+        { x: 1140, y: 762, w: 406, h: 28, mat: 'glass' },
+        { x: 1240, y: 652, w: 26, h: 110, mat: 'glass' },
+        { x: 1420, y: 652, w: 26, h: 110, mat: 'glass' },
+        { x: 1230, y: 624, w: 226, h: 28, mat: 'glass' }
+      ],
+      targets: [
+        { x: 1250, y: 902, r: 25, role: 'sentry' },
+        { x: 1430, y: 902, r: 25, role: 'sentry' },
+        { x: 1340, y: 734, r: 24, role: 'armored' }
+      ]
+    },
+    {
+      id: 3, name: '3. Powder Keg Pier', difficulty: 'NORMAL',
+      birds: ['YELLOW', 'RED', 'BLUE'],
+      blocks: [
+        { x: 1150, y: 780, w: 32, h: 150, mat: 'wood' },
+        { x: 1310, y: 780, w: 32, h: 150, mat: 'wood' },
+        { x: 1490, y: 780, w: 32, h: 150, mat: 'stone' },
+        { x: 1140, y: 748, w: 392, h: 32, mat: 'wood' },
+        { x: 1215, y: 874, w: 56, h: 56, mat: 'tnt' }
+      ],
+      targets: [
+        { x: 1410, y: 902, r: 26, role: 'armored' },
+        { x: 1335, y: 720, r: 25, role: 'sentry' }
+      ]
+    },
+    {
+      id: 4, name: '4. Granite Lighthouse', difficulty: 'HARD',
+      birds: ['BLACK', 'YELLOW', 'RED'],
+      blocks: [
+        { x: 1190, y: 780, w: 36, h: 150, mat: 'stone' },
+        { x: 1450, y: 780, w: 36, h: 150, mat: 'stone' },
+        { x: 1175, y: 742, w: 326, h: 38, mat: 'stone' },
+        { x: 1245, y: 632, w: 30, h: 110, mat: 'wood' },
+        { x: 1405, y: 632, w: 30, h: 110, mat: 'wood' },
+        { x: 1235, y: 602, w: 210, h: 30, mat: 'glass' }
+      ],
+      targets: [
+        { x: 1335, y: 900, r: 27, role: 'chief' },
+        { x: 1335, y: 714, r: 24, role: 'sentry' }
+      ]
+    },
+    {
+      id: 5, name: '5. Shock Pagoda', difficulty: 'HARD',
+      birds: ['ORANGE', 'BLUE', 'YELLOW'],
+      blocks: [
+        { x: 1220, y: 800, w: 32, h: 130, mat: 'wood' },
+        { x: 1430, y: 800, w: 32, h: 130, mat: 'wood' },
+        { x: 1205, y: 770, w: 272, h: 30, mat: 'wood' },
+        { x: 1245, y: 660, w: 28, h: 110, mat: 'glass' },
+        { x: 1405, y: 660, w: 28, h: 110, mat: 'glass' },
+        { x: 1235, y: 632, w: 208, h: 28, mat: 'wood' },
+        { x: 1312, y: 874, w: 54, h: 56, mat: 'tnt' }
+      ],
+      targets: [
+        { x: 1275, y: 902, r: 24, role: 'sentry' },
+        { x: 1395, y: 902, r: 24, role: 'sentry' },
+        { x: 1340, y: 742, r: 24, role: 'armored' },
+        { x: 1340, y: 604, r: 24, role: 'chief' }
+      ]
+    },
+    {
+      id: 6, name: '6. Twin Sky Bridges', difficulty: 'HARD',
+      birds: ['YELLOW', 'BLACK', 'ORANGE', 'BLUE'],
+      blocks: [
+        { x: 1090, y: 800, w: 32, h: 130, mat: 'wood' },
+        { x: 1250, y: 800, w: 32, h: 130, mat: 'wood' },
+        { x: 1080, y: 770, w: 212, h: 30, mat: 'wood' },
+        { x: 1440, y: 790, w: 36, h: 140, mat: 'stone' },
+        { x: 1620, y: 790, w: 36, h: 140, mat: 'stone' },
+        { x: 1430, y: 754, w: 236, h: 36, mat: 'stone' },
+        { x: 1265, y: 738, w: 185, h: 26, mat: 'glass' }
+      ],
+      targets: [
+        { x: 1185, y: 902, r: 25, role: 'sentry' },
+        { x: 1545, y: 902, r: 26, role: 'armored' },
+        { x: 1545, y: 726, r: 24, role: 'chief' },
+        { x: 1355, y: 902, r: 25, role: 'sentry' }
+      ]
+    },
+    {
+      id: 7, name: '7. Grand Greenhouse', difficulty: 'HARD',
+      birds: ['BLUE', 'BLUE', 'YELLOW', 'ORANGE'],
+      blocks: [
+        { x: 1100, y: 780, w: 26, h: 150, mat: 'glass' },
+        { x: 1265, y: 780, w: 30, h: 150, mat: 'wood' },
+        { x: 1435, y: 780, w: 30, h: 150, mat: 'wood' },
+        { x: 1600, y: 780, w: 26, h: 150, mat: 'glass' },
+        { x: 1090, y: 750, w: 546, h: 30, mat: 'glass' },
+        { x: 1185, y: 635, w: 26, h: 115, mat: 'glass' },
+        { x: 1515, y: 635, w: 26, h: 115, mat: 'glass' },
+        { x: 1175, y: 605, w: 376, h: 30, mat: 'wood' },
+        { x: 1335, y: 874, w: 56, h: 56, mat: 'tnt' }
+      ],
+      targets: [
+        { x: 1195, y: 902, r: 24, role: 'sentry' },
+        { x: 1530, y: 902, r: 24, role: 'sentry' },
+        { x: 1365, y: 722, r: 25, role: 'armored' },
+        { x: 1365, y: 577, r: 25, role: 'chief' }
+      ]
+    },
+    {
+      id: 8, name: '8. Ironclad Seawall', difficulty: 'HARD',
+      birds: ['YELLOW', 'BLACK', 'BLACK', 'ORANGE'],
+      blocks: [
+        { x: 1140, y: 800, w: 32, h: 130, mat: 'wood' },
+        { x: 1360, y: 800, w: 32, h: 130, mat: 'wood' },
+        { x: 1580, y: 800, w: 32, h: 130, mat: 'wood' },
+        { x: 1125, y: 760, w: 500, h: 40, mat: 'iron' },
+        { x: 1200, y: 635, w: 36, h: 125, mat: 'stone' },
+        { x: 1510, y: 635, w: 36, h: 125, mat: 'stone' },
+        { x: 1185, y: 597, w: 376, h: 38, mat: 'stone' },
+        { x: 1245, y: 874, w: 56, h: 56, mat: 'tnt' }
+      ],
+      targets: [
+        { x: 1315, y: 902, r: 25, role: 'armored' },
+        { x: 1485, y: 902, r: 25, role: 'armored' },
+        { x: 1370, y: 732, r: 26, role: 'chief' },
+        { x: 1370, y: 569, r: 24, role: 'sentry' }
+      ]
+    },
+    {
+      id: 9, name: '9. Twin Pendulum', difficulty: 'HARD',
+      birds: ['ORANGE', 'YELLOW', 'BLACK', 'BLUE'],
+      blocks: [
+        { x: 1110, y: 785, w: 32, h: 145, mat: 'wood' },
+        { x: 1250, y: 785, w: 32, h: 145, mat: 'wood' },
+        { x: 1100, y: 755, w: 192, h: 30, mat: 'wood' },
+        { x: 1125, y: 625, w: 30, h: 130, mat: 'glass' },
+        { x: 1235, y: 625, w: 30, h: 130, mat: 'glass' },
+        { x: 1490, y: 785, w: 32, h: 145, mat: 'wood' },
+        { x: 1630, y: 785, w: 32, h: 145, mat: 'wood' },
+        { x: 1480, y: 755, w: 192, h: 30, mat: 'wood' },
+        { x: 1505, y: 625, w: 30, h: 130, mat: 'glass' },
+        { x: 1615, y: 625, w: 30, h: 130, mat: 'glass' },
+        { x: 1110, y: 590, w: 560, h: 35, mat: 'iron' },
+        { x: 1362, y: 874, w: 56, h: 56, mat: 'tnt' }
+      ],
+      targets: [
+        { x: 1195, y: 902, r: 25, role: 'armored' },
+        { x: 1575, y: 902, r: 25, role: 'armored' },
+        { x: 1195, y: 727, r: 24, role: 'sentry' },
+        { x: 1575, y: 727, r: 24, role: 'sentry' },
+        { x: 1390, y: 562, r: 26, role: 'chief' }
+      ]
+    },
+    {
+      id: 10, name: '10. Harbor Citadel', difficulty: 'BOSS',
+      birds: ['YELLOW', 'BLUE', 'ORANGE', 'BLACK', 'RED'],
+      blocks: [
+        { x: 1040, y: 740, w: 34, h: 190, mat: 'wood' },
+        { x: 1115, y: 785, w: 30, h: 145, mat: 'wood' },
+        { x: 1215, y: 785, w: 28, h: 145, mat: 'glass' },
+        { x: 1385, y: 785, w: 28, h: 145, mat: 'glass' },
+        { x: 1205, y: 755, w: 218, h: 30, mat: 'glass' },
+        { x: 1240, y: 635, w: 28, h: 120, mat: 'glass' },
+        { x: 1360, y: 635, w: 28, h: 120, mat: 'glass' },
+        { x: 1230, y: 605, w: 168, h: 30, mat: 'wood' },
+        { x: 1480, y: 765, w: 38, h: 165, mat: 'iron' },
+        { x: 1675, y: 765, w: 38, h: 165, mat: 'iron' },
+        { x: 1465, y: 725, w: 262, h: 40, mat: 'iron' },
+        { x: 1510, y: 605, w: 34, h: 120, mat: 'stone' },
+        { x: 1645, y: 605, w: 34, h: 120, mat: 'stone' },
+        { x: 1495, y: 567, w: 198, h: 38, mat: 'stone' },
+        { x: 1285, y: 874, w: 56, h: 56, mat: 'tnt' }
+      ],
+      targets: [
+        { x: 1315, y: 727, r: 24, role: 'sentry' },
+        { x: 1595, y: 902, r: 26, role: 'armored' },
+        { x: 1595, y: 697, r: 25, role: 'armored' },
+        { x: 1595, y: 539, r: 27, role: 'chief' }
+      ]
+    }
+  ];
+
+  function seededRandom(seed) {
+    let s = (seed * 9301 + 49297) % 233280;
+    return () => {
+      s = (s * 9301 + 49297) % 233280;
+      return s / 233280;
+    };
+  }
+
+  const LEVEL_TITLES = [
+    'Harbor Outpost', 'Crystal Aviary', 'Timber Pier', 'Granite Lighthouse', 'Windmill Spire',
+    'Twin Bridges', 'Glass Gallery', 'Steel Seawall', 'Cloud Sanctum', 'Summit Citadel',
+    'Monsoon Tower', 'Prism Cage', 'Cedar Fortress', 'Basalt Gate', 'Aero Pavilion',
+    'Glacier Dome', 'Boulder Ridge', 'Pulse Arena', 'Split Sanctuary', 'Grand Fortress'
+  ];
+
+  function buildAll100Levels() {
+    const all = [...HANDCRAFTED_LEVELS];
+    const birdPool = ['RED', 'BLUE', 'YELLOW', 'BLACK', 'ORANGE'];
+
+    for (let id = 11; id <= 100; id++) {
+      const rng = seededRandom(id * 197);
+      const worldIdx = Math.floor((id - 1) / 20);
+      const isBoss = id % 10 === 0;
+      const difficulty = isBoss ? 'BOSS' : 'HARD';
+
+      const blocks = [];
+      const targets = [];
+      const birds = [];
+
+      const archetype = id % 10;
+      const baseX = 1020 + Math.floor(rng() * 70);
+
+      const pickMat = (bias = 0) => {
+        const r = rng() + worldIdx * 0.13 + bias;
+        if (r < 0.34) return 'glass';
+        if (r < 0.72) return 'wood';
+        if (r < 1.05) return 'stone';
+        return 'iron';
+      };
+
+      if (archetype === 0) {
+        const tiers = 3;
+        const wSpan = 260;
+        let curY = GROUND_Y;
+        for (let t = 0; t < tiers; t++) {
+          const pH = 120;
+          const m = t === 0 ? 'stone' : pickMat(t * 0.12);
+          blocks.push({ x: baseX + 50, y: curY - pH, w: 34, h: pH, mat: m });
+          blocks.push({ x: baseX + 50 + wSpan, y: curY - pH, w: 34, h: pH, mat: m });
+          blocks.push({ x: baseX + 35, y: curY - pH - 34, w: wSpan + 64, h: 34, mat: t === 2 ? 'iron' : pickMat(0.18) });
+
+          if (t === 0) {
+            blocks.push({ x: baseX + 95, y: curY - 56, w: 56, h: 56, mat: 'tnt' });
+            targets.push({ x: baseX + 220, y: curY - 26, r: 25, role: 'armored' });
+          } else {
+            targets.push({ x: baseX + 50 + wSpan / 2 + 16, y: curY - 26, r: 25, role: 'sentry' });
+          }
+          curY -= (pH + 34);
+        }
+        blocks.push({ x: baseX + 85, y: curY - 95, w: 26, h: 95, mat: 'glass' });
+        blocks.push({ x: baseX + wSpan - 10, y: curY - 95, w: 26, h: 95, mat: 'glass' });
+        blocks.push({ x: baseX + 75, y: curY - 123, w: wSpan - 48, h: 28, mat: 'wood' });
+        targets.push({ x: baseX + 50 + wSpan / 2 + 16, y: curY - 26, r: 26, role: 'chief' });
+        birds.push('BLACK', 'ORANGE', 'YELLOW', 'BLUE');
+      } else if (archetype === 1) {
+        const gap = 280;
+        [0, gap].forEach((offset, idx) => {
+          const tx = baseX + offset;
+          const m1 = pickMat(0.1);
+          blocks.push({ x: tx, y: GROUND_Y - 140, w: 32, h: 140, mat: m1 });
+          blocks.push({ x: tx + 145, y: GROUND_Y - 140, w: 32, h: 140, mat: m1 });
+          blocks.push({ x: tx - 10, y: GROUND_Y - 172, w: 197, h: 32, mat: pickMat(0.15) });
+          blocks.push({ x: tx + 18, y: GROUND_Y - 292, w: 28, h: 120, mat: 'glass' });
+          blocks.push({ x: tx + 130, y: GROUND_Y - 292, w: 28, h: 120, mat: 'glass' });
+          targets.push({ x: tx + 88, y: GROUND_Y - 26, r: 25, role: idx === 0 ? 'sentry' : 'armored' });
+          targets.push({ x: tx + 88, y: GROUND_Y - 198, r: 24, role: 'sentry' });
+        });
+        blocks.push({ x: baseX + 10, y: GROUND_Y - 330, w: gap + 155, h: 38, mat: 'iron' });
+        blocks.push({ x: baseX + gap / 2 + 60, y: GROUND_Y - 56, w: 56, h: 56, mat: 'tnt' });
+        targets.push({ x: baseX + gap / 2 + 88, y: GROUND_Y - 357, r: 26, role: 'chief' });
+        birds.push('ORANGE', 'BLUE', 'YELLOW', 'BLACK');
+      } else if (archetype === 2) {
+        blocks.push({ x: baseX, y: GROUND_Y - 210, w: 34, h: 210, mat: 'wood' });
+        blocks.push({ x: baseX + 68, y: GROUND_Y - 175, w: 32, h: 175, mat: 'stone' });
+        blocks.push({ x: baseX + 134, y: GROUND_Y - 140, w: 28, h: 140, mat: 'glass' });
+        const bx = baseX + 205;
+        blocks.push({ x: bx, y: GROUND_Y - 150, w: 36, h: 150, mat: 'iron' });
+        blocks.push({ x: bx + 235, y: GROUND_Y - 150, w: 36, h: 150, mat: 'iron' });
+        blocks.push({ x: bx - 15, y: GROUND_Y - 190, w: 302, h: 40, mat: 'iron' });
+        blocks.push({ x: bx + 42, y: GROUND_Y - 305, w: 28, h: 115, mat: 'glass' });
+        blocks.push({ x: bx + 202, y: GROUND_Y - 305, w: 28, h: 115, mat: 'glass' });
+        blocks.push({ x: bx + 32, y: GROUND_Y - 335, w: 208, h: 30, mat: 'wood' });
+
+        blocks.push({ x: bx + 54, y: GROUND_Y - 56, w: 56, h: 56, mat: 'tnt' });
+        targets.push({ x: bx + 170, y: GROUND_Y - 26, r: 26, role: 'chief' });
+        targets.push({ x: bx + 135, y: GROUND_Y - 216, r: 25, role: 'armored' });
+        targets.push({ x: bx + 135, y: GROUND_Y - 361, r: 24, role: 'sentry' });
+        birds.push('YELLOW', 'BLACK', 'BLUE', 'ORANGE');
+      } else if (archetype === 3) {
+        for (let c = 0; c < 4; c++) {
+          blocks.push({
+            x: baseX + c * 170,
+            y: GROUND_Y - 145,
+            w: 28,
+            h: 145,
+            mat: c === 1 || c === 2 ? 'stone' : 'glass'
+          });
+        }
+        blocks.push({ x: baseX - 10, y: GROUND_Y - 177, w: 560, h: 32, mat: 'wood' });
+        blocks.push({ x: baseX + 100, y: GROUND_Y - 292, w: 28, h: 115, mat: 'glass' });
+        blocks.push({ x: baseX + 405, y: GROUND_Y - 292, w: 28, h: 115, mat: 'glass' });
+        blocks.push({ x: baseX + 90, y: GROUND_Y - 324, w: 355, h: 32, mat: 'iron' });
+        blocks.push({ x: baseX + 240, y: GROUND_Y - 56, w: 56, h: 56, mat: 'tnt' });
+
+        targets.push({ x: baseX + 95, y: GROUND_Y - 25, r: 24, role: 'sentry' });
+        targets.push({ x: baseX + 435, y: GROUND_Y - 25, r: 24, role: 'sentry' });
+        targets.push({ x: baseX + 265, y: GROUND_Y - 203, r: 25, role: 'armored' });
+        targets.push({ x: baseX + 265, y: GROUND_Y - 350, r: 25, role: 'chief' });
+        birds.push('BLUE', 'BLUE', 'YELLOW', 'ORANGE');
+      } else if (archetype === 4) {
+        const stepX = baseX + 30;
+        blocks.push({ x: stepX, y: GROUND_Y - 135, w: 34, h: 135, mat: 'stone' });
+        blocks.push({ x: stepX + 215, y: GROUND_Y - 135, w: 34, h: 135, mat: 'wood' });
+        blocks.push({ x: stepX + 430, y: GROUND_Y - 135, w: 34, h: 135, mat: 'stone' });
+        blocks.push({ x: stepX - 10, y: GROUND_Y - 172, w: 484, h: 37, mat: 'iron' });
+
+        blocks.push({ x: stepX + 85, y: GROUND_Y - 292, w: 32, h: 120, mat: 'wood' });
+        blocks.push({ x: stepX + 345, y: GROUND_Y - 292, w: 32, h: 120, mat: 'wood' });
+        blocks.push({ x: stepX + 75, y: GROUND_Y - 324, w: 312, h: 32, mat: 'glass' });
+
+        targets.push({ x: stepX + 115, y: GROUND_Y - 26, r: 25, role: 'armored' });
+        targets.push({ x: stepX + 340, y: GROUND_Y - 26, r: 25, role: 'armored' });
+        targets.push({ x: stepX + 230, y: GROUND_Y - 198, r: 26, role: 'chief' });
+        targets.push({ x: stepX + 230, y: GROUND_Y - 350, r: 24, role: 'sentry' });
+        birds.push('BLACK', 'YELLOW', 'ORANGE', 'BLUE');
+      } else if (archetype === 5) {
+        for (let i = 0; i < 4; i++) {
+          const mat = i % 2 === 0 ? 'iron' : 'wood';
+          blocks.push({ x: baseX + i * 180, y: GROUND_Y - 150, w: 32, h: 150, mat });
+        }
+        blocks.push({ x: baseX - 10, y: GROUND_Y - 184, w: 590, h: 34, mat: 'stone' });
+        blocks.push({ x: baseX + 190, y: GROUND_Y - 304, w: 30, h: 120, mat: 'glass' });
+        blocks.push({ x: baseX + 350, y: GROUND_Y - 304, w: 30, h: 120, mat: 'glass' });
+        blocks.push({ x: baseX + 180, y: GROUND_Y - 336, w: 215, h: 32, mat: 'iron' });
+
+        blocks.push({ x: baseX + 78, y: GROUND_Y - 56, w: 56, h: 56, mat: 'tnt' });
+        blocks.push({ x: baseX + 438, y: GROUND_Y - 56, w: 56, h: 56, mat: 'tnt' });
+
+        targets.push({ x: baseX + 285, y: GROUND_Y - 26, r: 26, role: 'chief' });
+        targets.push({ x: baseX + 102, y: GROUND_Y - 210, r: 24, role: 'sentry' });
+        targets.push({ x: baseX + 468, y: GROUND_Y - 210, r: 24, role: 'sentry' });
+        targets.push({ x: baseX + 285, y: GROUND_Y - 210, r: 25, role: 'armored' });
+        birds.push('ORANGE', 'YELLOW', 'BLUE', 'BLACK');
+      } else if (archetype === 6) {
+        blocks.push({ x: baseX + 30, y: GROUND_Y - 265, w: 36, h: 265, mat: 'iron' });
+        blocks.push({ x: baseX + 480, y: GROUND_Y - 265, w: 36, h: 265, mat: 'iron' });
+        blocks.push({ x: baseX + 20, y: GROUND_Y - 303, w: 506, h: 38, mat: 'iron' });
+        blocks.push({ x: baseX + 150, y: GROUND_Y - 125, w: 30, h: 125, mat: 'wood' });
+        blocks.push({ x: baseX + 360, y: GROUND_Y - 125, w: 30, h: 125, mat: 'wood' });
+        blocks.push({ x: baseX + 140, y: GROUND_Y - 155, w: 260, h: 30, mat: 'glass' });
+        blocks.push({ x: baseX + 85, y: GROUND_Y - 56, w: 56, h: 56, mat: 'tnt' });
+
+        targets.push({ x: baseX + 270, y: GROUND_Y - 26, r: 26, role: 'chief' });
+        targets.push({ x: baseX + 270, y: GROUND_Y - 181, r: 25, role: 'armored' });
+        targets.push({ x: baseX + 270, y: GROUND_Y - 329, r: 24, role: 'sentry' });
+        birds.push('BLACK', 'BLUE', 'YELLOW', 'ORANGE');
+      } else if (archetype === 7) {
+        blocks.push({ x: baseX + 20, y: GROUND_Y - 135, w: 28, h: 135, mat: 'wood' });
+        blocks.push({ x: baseX + 140, y: GROUND_Y - 135, w: 28, h: 135, mat: 'wood' });
+        blocks.push({ x: baseX + 10, y: GROUND_Y - 165, w: 168, h: 30, mat: 'glass' });
+        blocks.push({ x: baseX + 66, y: GROUND_Y - 56, w: 56, h: 56, mat: 'tnt' });
+
+        blocks.push({ x: baseX + 220, y: GROUND_Y - 170, w: 36, h: 170, mat: 'iron' });
+        blocks.push({ x: baseX + 410, y: GROUND_Y - 170, w: 36, h: 170, mat: 'iron' });
+        blocks.push({ x: baseX + 205, y: GROUND_Y - 208, w: 256, h: 38, mat: 'iron' });
+
+        blocks.push({ x: baseX + 490, y: GROUND_Y - 135, w: 28, h: 135, mat: 'wood' });
+        blocks.push({ x: baseX + 610, y: GROUND_Y - 135, w: 28, h: 135, mat: 'wood' });
+        blocks.push({ x: baseX + 480, y: GROUND_Y - 165, w: 168, h: 30, mat: 'glass' });
+        blocks.push({ x: baseX + 536, y: GROUND_Y - 56, w: 56, h: 56, mat: 'tnt' });
+
+        targets.push({ x: baseX + 94, y: GROUND_Y - 191, r: 24, role: 'sentry' });
+        targets.push({ x: baseX + 332, y: GROUND_Y - 26, r: 27, role: 'chief' });
+        targets.push({ x: baseX + 332, y: GROUND_Y - 234, r: 25, role: 'armored' });
+        targets.push({ x: baseX + 564, y: GROUND_Y - 191, r: 24, role: 'sentry' });
+        birds.push('YELLOW', 'ORANGE', 'BLACK', 'BLUE');
+      } else if (archetype === 8) {
+        for (let s = 0; s < 3; s++) {
+          const sx = baseX + s * 185;
+          const h = 115 + s * 45;
+          const mat = s === 2 ? 'iron' : s === 1 ? 'stone' : 'wood';
+          blocks.push({ x: sx, y: GROUND_Y - h, w: 32, h: h, mat });
+          blocks.push({ x: sx + 140, y: GROUND_Y - h, w: 32, h: h, mat });
+          blocks.push({ x: sx - 8, y: GROUND_Y - h - 32, w: 188, h: 32, mat });
+          targets.push({
+            x: sx + 86,
+            y: GROUND_Y - 26,
+            r: 25,
+            role: s === 2 ? 'chief' : s === 1 ? 'armored' : 'sentry'
+          });
+        }
+        blocks.push({ x: baseX + 245, y: GROUND_Y - 56, w: 56, h: 56, mat: 'tnt' });
+        targets.push({ x: baseX + 455, y: GROUND_Y - 263, r: 25, role: 'armored' });
+        birds.push('BLUE', 'YELLOW', 'BLACK', 'ORANGE');
+      } else {
+        blocks.push({ x: baseX, y: GROUND_Y - 170, w: 34, h: 170, mat: 'wood' });
+        blocks.push({ x: baseX + 105, y: GROUND_Y - 145, w: 28, h: 145, mat: 'glass' });
+        blocks.push({ x: baseX + 265, y: GROUND_Y - 145, w: 28, h: 145, mat: 'glass' });
+        blocks.push({ x: baseX + 95, y: GROUND_Y - 175, w: 210, h: 30, mat: 'glass' });
+
+        blocks.push({ x: baseX + 355, y: GROUND_Y - 175, w: 38, h: 175, mat: 'iron' });
+        blocks.push({ x: baseX + 555, y: GROUND_Y - 175, w: 38, h: 175, mat: 'iron' });
+        blocks.push({ x: baseX + 340, y: GROUND_Y - 215, w: 272, h: 40, mat: 'iron' });
+
+        blocks.push({ x: baseX + 395, y: GROUND_Y - 330, w: 34, h: 115, mat: 'stone' });
+        blocks.push({ x: baseX + 520, y: GROUND_Y - 330, w: 34, h: 115, mat: 'stone' });
+        blocks.push({ x: baseX + 380, y: GROUND_Y - 365, w: 190, h: 35, mat: 'iron' });
+
+        blocks.push({ x: baseX + 165, y: GROUND_Y - 56, w: 56, h: 56, mat: 'tnt' });
+
+        targets.push({ x: baseX + 195, y: GROUND_Y - 201, r: 24, role: 'sentry' });
+        targets.push({ x: baseX + 473, y: GROUND_Y - 26, r: 26, role: 'armored' });
+        targets.push({ x: baseX + 473, y: GROUND_Y - 242, r: 25, role: 'armored' });
+        targets.push({ x: baseX + 473, y: GROUND_Y - 391, r: 27, role: 'chief' });
+        birds.push('YELLOW', 'BLUE', 'ORANGE', 'BLACK', 'RED');
+      }
+
+      if (isBoss && birds.length < 5) {
+        birds.push(birdPool[Math.floor(rng() * birdPool.length)]);
+      }
+
+      const titleWord = LEVEL_TITLES[(id - 1) % LEVEL_TITLES.length];
+      all.push({
+        id,
+        name: `${id}. ${titleWord}`,
+        difficulty,
+        birds,
+        blocks,
+        targets
+      });
+    }
+    return all;
+  }
+
+  const LEVELS = buildAll100Levels();
+
+  // Persistent Progress & Sequential Level Lock in localStorage (100% offline)
+  let clearedLevels = new Set();
+  try {
+    const saved = JSON.parse(localStorage.getItem('skySlingersCleared') || '[]');
+    if (Array.isArray(saved)) clearedLevels = new Set(saved);
+  } catch (e) {}
+
+  function isLevelUnlocked(idx) {
+    if (idx <= 0) return true;
+    const prevLevelId = LEVELS[idx - 1].id;
+    return clearedLevels.has(prevLevelId);
+  }
+
+  function getHighestUnlockedIndex() {
+    for (let i = 0; i < LEVELS.length; i++) {
+      if (!clearedLevels.has(LEVELS[i].id)) return i;
+    }
+    return LEVELS.length - 1;
+  }
+
+  function markLevelCleared(levelId) {
+    clearedLevels.add(levelId);
+    try {
+      localStorage.setItem('skySlingersCleared', JSON.stringify([...clearedLevels]));
+    } catch (e) {}
+  }
+
+  // Game State
+  let currentLevelIdx = 0;
+  let score = 0;
+  let aimAngleDeg = 42;
+  let aimPowerPct = 76;
+  let gameState = 'AIMING'; // AIMING | FLYING | SETTLING | LEVEL_SELECT | LEVEL_END
+  let settleTimer = 0;
+  let frameTick = 0;
+  let nextChirpFrame = 95;
+
+  let birdQueue = [];
+  let activeBirds = [];
+  let blocks = [];
+  let targets = [];
+  let particles = [];
+  let shockwaves = [];
+
+  const LEVELS_PER_PAGE = 10;
+  let modalPage = 0;
+  let modalFocusIdx = 0;
+  let modalButtons = [];
+  let modalMode = 'NONE';
+
+  function loadLevel(idx) {
+    const targetIdx = Math.max(0, Math.min(LEVELS.length - 1, idx));
+    if (!isLevelUnlocked(targetIdx)) {
+      SoundFX.playLocked();
+      return false;
+    }
+
+    currentLevelIdx = targetIdx;
+    const lvl = LEVELS[currentLevelIdx];
+    birdQueue = [...lvl.birds];
+    activeBirds = [];
+    particles = [];
+    shockwaves = [];
+    waterSplashes = [];
+    speechBubbles = [];
+    score = 0;
+    settleTimer = 0;
+    nextChirpFrame = frameTick + 75;
+    gameState = 'AIMING';
+
+    blocks = lvl.blocks.map(b => {
+      const m = MATERIALS[b.mat];
+      return {
+        x: b.x, y: b.y, w: b.w, h: b.h,
+        vx: 0, vy: 0,
+        mat: b.mat,
+        hp: m.hp,
+        maxHp: m.hp,
+        density: m.density,
+        restitution: m.restitution,
+        hitSoundCooldown: 0,
+        detonated: false
+      };
+    });
+
+    targets = lvl.targets.map(t => {
+      const roleKey = t.role || 'sentry';
+      const spec = TARGET_ROLES[roleKey];
+      return {
+        x: t.x, y: t.y, r: t.r,
+        vx: 0, vy: 0,
+        role: roleKey,
+        spec,
+        hp: spec.hp,
+        maxHp: spec.hp,
+        alive: true,
+        bobPhase: Math.random() * Math.PI * 2,
+        chirpTimer: 0,
+        hurtTimer: 0,
+        hurtSoundCooldown: 0
+      };
+    });
+
+    hideModal();
+    return true;
+  }
+
+  function addSpeechBubble(x, y, text, color = '#ffffff') {
+    speechBubbles.push({
+      x,
+      y: y - 34,
+      text,
+      color,
+      life: 44
+    });
+  }
+
+  function updateAmbientBirdChirps() {
+    if (gameState === 'LEVEL_SELECT' || gameState === 'LEVEL_END') return;
+    const living = targets.filter(t => t.alive);
+    if (living.length === 0) return;
+
+    if (frameTick >= nextChirpFrame) {
+      const bird = living[Math.floor(Math.random() * living.length)];
+      bird.chirpTimer = 28;
+      SoundFX.playBirdChirp(bird.role);
+      const phrase = bird.role === 'chief' ? 'CAW-TWEET!' : bird.role === 'armored' ? 'CHIRRUP!' : 'TWEET!';
+      addSpeechBubble(bird.x, bird.y - bird.r, phrase, '#fef08a');
+      nextChirpFrame = frameTick + 105 + Math.floor(Math.random() * 110);
+    }
+  }
+
+  function getLaunchVelocity() {
+    const rad = (aimAngleDeg * Math.PI) / 180;
+    const speed = 13 + (aimPowerPct / 100) * 23;
+    return {
+      vx: Math.cos(rad) * speed,
+      vy: -Math.sin(rad) * speed
+    };
+  }
+
+  function launchNextBird() {
+    if (birdQueue.length === 0) return;
+    const typeKey = birdQueue.shift();
+    const spec = BIRD_TYPES[typeKey];
+    const vel = getLaunchVelocity();
+
+    SoundFX.playLaunch(typeKey);
+
+    activeBirds.push({
+      typeKey,
+      spec,
+      x: SLING_X,
+      y: SLING_Y,
+      vx: vel.vx,
+      vy: vel.vy,
+      radius: spec.radius,
+      mass: spec.mass,
+      restitution: spec.restitution,
+      abilityUsed: false,
+      lowGravFrames: 0,
+      trail: [],
+      alive: true,
+      idleFrames: 0
+    });
+    gameState = 'FLYING';
+  }
+
+  function spawnParticles(x, y, color, count = 14) {
+    for (let i = 0; i < count; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 2 + Math.random() * 8;
+      particles.push({
+        x, y,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - 2,
+        r: 4 + Math.random() * 6,
+        color,
+        life: 28 + Math.floor(Math.random() * 18)
+      });
+    }
+  }
+
+  function spawnWaterSplash(x, y) {
+    SoundFX.playSplash();
+    for (let i = 0; i < 16; i++) {
+      const ang = -Math.PI * (0.15 + Math.random() * 0.7);
+      const spd = 4 + Math.random() * 9;
+      waterSplashes.push({
+        x,
+        y,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd,
+        r: 4 + Math.random() * 5,
+        life: 26 + Math.floor(Math.random() * 14)
+      });
+    }
+  }
+
+  function damageCagedBird(t, dmgAmount) {
+    if (!t.alive || dmgAmount <= 0) return;
+    t.hp -= dmgAmount;
+    t.hurtTimer = 26;
+
+    if (t.hp > 0) {
+      if (t.hurtSoundCooldown <= 0) {
+        SoundFX.playBirdHurt(t.role);
+        addSpeechBubble(t.x, t.y - t.r, t.role === 'chief' ? 'BKAAAW!' : 'SQUAWK!', '#fca5a5');
+        t.hurtSoundCooldown = 18;
+      }
+    }
+  }
+
+  function triggerBlast(cx, cy, blastRadius, maxDamage, maxImpulse, waveColor) {
+    shockwaves.push({ x: cx, y: cy, r: 22, maxR: blastRadius, alpha: 1.0, color: waveColor });
+    spawnParticles(cx, cy, waveColor, 28);
+
+    blocks.forEach(b => {
+      if (b.hp <= 0) return;
+      const bx = b.x + b.w / 2;
+      const by = b.y + b.h / 2;
+      const dx = bx - cx;
+      const dy = by - cy;
+      const dist = Math.hypot(dx, dy);
+      if (dist < blastRadius && dist > 1) {
+        const factor = 1 - dist / blastRadius;
+        b.vx += (dx / dist) * factor * maxImpulse;
+        b.vy += (dy / dist) * factor * maxImpulse - 4.5;
+        b.hp -= factor * maxDamage;
+      }
+    });
+
+    targets.forEach(t => {
+      if (!t.alive) return;
+      const dx = t.x - cx;
+      const dy = t.y - cy;
+      const dist = Math.hypot(dx, dy);
+      if (dist < blastRadius && dist > 1) {
+        const factor = 1 - dist / blastRadius;
+        t.vx += (dx / dist) * factor * (maxImpulse * 0.9);
+        t.vy += (dy / dist) * factor * (maxImpulse * 0.85);
+        damageCagedBird(t, factor * (maxDamage * 0.85));
+      }
+    });
+  }
+
+  function activateBirdAbility(bird) {
+    if (bird.abilityUsed || bird.typeKey === 'RED') return;
+    bird.abilityUsed = true;
+    SoundFX.playAbility(bird.typeKey);
+
+    if (bird.typeKey === 'BLUE') {
+      const speed = Math.hypot(bird.vx, bird.vy);
+      const baseAngle = Math.atan2(bird.vy, bird.vx);
+      const offsets = [-0.21, 0.21];
+
+      spawnParticles(bird.x, bird.y, '#38bdf8', 16);
+      offsets.forEach(delta => {
+        const ang = baseAngle + delta;
+        activeBirds.push({
+          typeKey: 'BLUE',
+          spec: bird.spec,
+          x: bird.x,
+          y: bird.y,
+          vx: Math.cos(ang) * speed,
+          vy: Math.sin(ang) * speed,
+          radius: bird.radius * 0.88,
+          mass: bird.mass * 0.85,
+          restitution: bird.restitution,
+          abilityUsed: true,
+          lowGravFrames: 0,
+          trail: [],
+          alive: true,
+          idleFrames: 0
+        });
+      });
+    } else if (bird.typeKey === 'YELLOW') {
+      bird.vx *= 1.85;
+      bird.vy *= 0.45;
+      bird.lowGravFrames = 36;
+      spawnParticles(bird.x, bird.y, '#facc15', 20);
+    } else if (bird.typeKey === 'BLACK') {
+      bird.vx *= 0.2;
+      bird.vy = Math.max(bird.vy + 22, 26);
+      spawnParticles(bird.x, bird.y, '#f97316', 22);
+    } else if (bird.typeKey === 'ORANGE') {
+      triggerBlast(bird.x, bird.y, 245, 90, 18, '#fb923c');
+    }
+  }
+
+  function updatePhysics() {
+    const GRAVITY = 0.48;
+    const world = WORLDS[Math.floor(currentLevelIdx / 20)];
+
+    activeBirds.forEach(b => {
+      if (!b.alive) return;
+      const g = b.lowGravFrames > 0 ? GRAVITY * 0.35 : GRAVITY;
+      if (b.lowGravFrames > 0) b.lowGravFrames--;
+
+      b.vy += g;
+      b.x += b.vx;
+      b.y += b.vy;
+
+      if (Math.random() < 0.65) {
+        b.trail.push({ x: b.x, y: b.y });
+        if (b.trail.length > 26) b.trail.shift();
+      }
+
+      if (b.y + b.radius >= GROUND_Y) {
+        if (world.hasSea && b.x > world.shoreStartX + 35 && b.x < world.shoreEndX - 35) {
+          if (Math.abs(b.vy) > 5) {
+            spawnWaterSplash(b.x, GROUND_Y);
+          }
+          b.y = GROUND_Y - b.radius + 6;
+          b.vy = -b.vy * (b.restitution * 0.72);
+          b.vx *= 0.78;
+          if (Math.abs(b.vy) < 1.5) b.alive = false;
+        } else {
+          b.y = GROUND_Y - b.radius;
+          b.vy = -b.vy * b.restitution;
+          b.vx *= 0.82;
+          if (Math.abs(b.vy) < 1.2) b.vy = 0;
+        }
+      }
+
+      if (b.x - b.radius > W + 120 || b.x + b.radius < -120) {
+        b.alive = false;
+      }
+
+      blocks.forEach(blk => {
+        if (blk.hp <= 0) return;
+        if (blk.hitSoundCooldown > 0) blk.hitSoundCooldown--;
+
+        const closestX = Math.max(blk.x, Math.min(b.x, blk.x + blk.w));
+        const closestY = Math.max(blk.y, Math.min(b.y, blk.y + blk.h));
+        const dx = b.x - closestX;
+        const dy = b.y - closestY;
+        const distSq = dx * dx + dy * dy;
+
+        if (distSq < b.radius * b.radius) {
+          const dist = Math.sqrt(distSq) || 1;
+          const nx = dx / dist;
+          const ny = dy / dist;
+          const overlap = b.radius - dist;
+
+          b.x += nx * overlap;
+          b.y += ny * overlap;
+
+          const relVx = b.vx - blk.vx;
+          const relVy = b.vy - blk.vy;
+          const impactSpeed = Math.hypot(relVx, relVy);
+          const mult = b.spec.dmgMult[blk.mat] || 1.0;
+          const damage = impactSpeed * b.mass * mult * 3.8;
+
+          blk.hp -= damage;
+          blk.vx -= nx * (impactSpeed * b.mass * 0.32) / blk.density;
+          blk.vy -= ny * (impactSpeed * b.mass * 0.25) / blk.density;
+
+          const dot = b.vx * nx + b.vy * ny;
+          if (dot < 0) {
+            b.vx -= (1 + b.restitution) * dot * nx * 0.72;
+            b.vy -= (1 + b.restitution) * dot * ny * 0.72;
+          }
+
+          if (damage > 10) {
+            spawnParticles(closestX, closestY, MATERIALS[blk.mat].border, 6);
+            if (blk.hitSoundCooldown === 0 && blk.hp > 0) {
+              SoundFX.playHit(blk.mat, false);
+              blk.hitSoundCooldown = 10;
+            }
+          }
+        }
+      });
+
+      targets.forEach(t => {
+        if (!t.alive) return;
+        const dx = t.x - b.x;
+        const dy = t.y - b.y;
+        const dist = Math.hypot(dx, dy);
+        const minDist = b.radius + t.r;
+
+        if (dist < minDist && dist > 0) {
+          const nx = dx / dist;
+          const ny = dy / dist;
+          const impact = Math.hypot(b.vx - t.vx, b.vy - t.vy);
+          damageCagedBird(t, impact * b.mass * 5.2);
+          t.vx += nx * impact * 0.65;
+          t.vy += ny * impact * 0.65;
+          b.vx -= nx * impact * 0.35;
+          b.vy -= ny * impact * 0.35;
+          spawnParticles(t.x, t.y, t.spec.crest, 10);
+        }
+      });
+
+      if (Math.hypot(b.vx, b.vy) < 0.65 && b.y + b.radius >= GROUND_Y - 2) {
+        b.idleFrames++;
+        if (b.idleFrames > 55) b.alive = false;
+      } else {
+        b.idleFrames = 0;
+      }
+    });
+
+    blocks.forEach(blk => {
+      if (blk.hp <= 0) return;
+      if (blk.hitSoundCooldown > 0) blk.hitSoundCooldown--;
+      blk.vy += GRAVITY * 0.9;
+      blk.x += blk.vx;
+      blk.y += blk.vy;
+      blk.vx *= 0.92;
+
+      if (blk.y + blk.h >= GROUND_Y) {
+        const impact = Math.abs(blk.vy);
+        if (impact > 9) {
+          blk.hp -= impact * 2.5;
+          if (blk.hitSoundCooldown === 0 && blk.hp > 0) {
+            SoundFX.playHit(blk.mat, false);
+            blk.hitSoundCooldown = 12;
+          }
+        }
+        blk.y = GROUND_Y - blk.h;
+        blk.vy = 0;
+        blk.vx *= 0.75;
+      }
+    });
+
+    for (let i = 0; i < blocks.length; i++) {
+      const a = blocks[i];
+      if (a.hp <= 0) continue;
+      for (let j = i + 1; j < blocks.length; j++) {
+        const b = blocks[j];
+        if (b.hp <= 0) continue;
+
+        if (a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y) {
+          const overlapX = Math.min(a.x + a.w - b.x, b.x + b.w - a.x);
+          const overlapY = Math.min(a.y + a.h - b.y, b.y + b.h - a.y);
+
+          if (overlapY < overlapX) {
+            if (a.y < b.y) {
+              a.y -= overlapY;
+              if (a.vy > 7) {
+                const crush = a.vy * a.density * 2.2;
+                b.hp -= crush;
+                a.hp -= crush * 0.4;
+              }
+              a.vy = 0;
+              a.vx *= 0.85;
+            } else {
+              b.y -= overlapY;
+              if (b.vy > 7) {
+                const crush = b.vy * b.density * 2.2;
+                a.hp -= crush;
+                b.hp -= crush * 0.4;
+              }
+              b.vy = 0;
+              b.vx *= 0.85;
+            }
+          } else {
+            const push = overlapX * 0.5;
+            if (a.x < b.x) { a.x -= push; b.x += push; }
+            else { a.x += push; b.x -= push; }
+            const avgVx = (a.vx + b.vx) * 0.5;
+            a.vx = avgVx;
+            b.vx = avgVx;
+          }
+        }
+      }
+    }
+
+    const newlyDetonatedTNT = [];
+    blocks = blocks.filter(blk => {
+      if (blk.hp <= 0) {
+        if (blk.mat === 'tnt' && !blk.detonated) {
+          blk.detonated = true;
+          newlyDetonatedTNT.push(blk);
+          score += 500;
+        } else {
+          score += blk.mat === 'iron' ? 450 : blk.mat === 'stone' ? 300 : blk.mat === 'wood' ? 200 : 150;
+          SoundFX.playHit(blk.mat, true);
+          spawnParticles(blk.x + blk.w / 2, blk.y + blk.h / 2, MATERIALS[blk.mat].border, 16);
+        }
+        return false;
+      }
+      return true;
+    });
+
+    newlyDetonatedTNT.forEach(tnt => {
+      SoundFX.playTNTExplosion();
+      triggerBlast(tnt.x + tnt.w / 2, tnt.y + tnt.h / 2, 275, 135, 22, '#ef4444');
+    });
+
+    targets.forEach(t => {
+      if (!t.alive) return;
+      t.bobPhase += 0.08;
+      t.vy += GRAVITY * 0.9;
+      t.x += t.vx;
+      t.y += t.vy;
+      t.vx *= 0.9;
+
+      if (t.y + t.r >= GROUND_Y) {
+        if (t.vy > 8) damageCagedBird(t, t.vy * 2.8);
+        t.y = GROUND_Y - t.r;
+        t.vy = 0;
+      }
+
+      blocks.forEach(blk => {
+        const closestX = Math.max(blk.x, Math.min(t.x, blk.x + blk.w));
+        const closestY = Math.max(blk.y, Math.min(t.y, blk.y + blk.h));
+        const dx = t.x - closestX;
+        const dy = t.y - closestY;
+        const dist = Math.hypot(dx, dy);
+
+        if (dist < t.r) {
+          const blkSpeed = Math.hypot(blk.vx, blk.vy);
+          if (blkSpeed > 3.2) {
+            damageCagedBird(t, blkSpeed * blk.density * 4.6);
+          }
+          if (dist > 0) {
+            t.x += (dx / dist) * (t.r - dist);
+            t.y += (dy / dist) * (t.r - dist);
+          }
+        }
+      });
+
+      if (t.hp <= 0) {
+        t.alive = false;
+        score += t.role === 'chief' ? 2000 : t.role === 'armored' ? 1500 : 1000;
+        SoundFX.playTargetPop(t.role);
+        spawnParticles(t.x, t.y, t.spec.color, 24);
+      }
+    });
+
+    particles = particles.filter(p => {
+      p.x += p.vx;
+      p.y += p.vy;
+      p.vy += 0.25;
+      p.life--;
+      return p.life > 0;
+    });
+
+    shockwaves = shockwaves.filter(s => {
+      s.r += 18;
+      s.alpha -= 0.06;
+      return s.alpha > 0;
+    });
+
+    if (gameState === 'FLYING') {
+      const anyBirdAlive = activeBirds.some(b => b.alive);
+      if (!anyBirdAlive) {
+        gameState = 'SETTLING';
+        settleTimer = 45;
+      }
+    } else if (gameState === 'SETTLING') {
+      settleTimer--;
+      if (settleTimer <= 0) {
+        const remainingTargets = targets.filter(t => t.alive).length;
+        if (remainingTargets === 0) {
+          score += birdQueue.length * 1000;
+          markLevelCleared(LEVELS[currentLevelIdx].id);
+          SoundFX.playWin();
+          openEndModal(true);
+        } else if (birdQueue.length > 0) {
+          activeBirds = [];
+          gameState = 'AIMING';
+        } else {
+          SoundFX.playLose();
+          openEndModal(false);
+        }
+      }
+    }
+  }
+
+  function drawBackground() {
+    const world = WORLDS[Math.floor(currentLevelIdx / 20)];
+
+    const skyGrad = ctx.createLinearGradient(0, 0, 0, GROUND_Y);
+    skyGrad.addColorStop(0, world.skyTop);
+    skyGrad.addColorStop(0.55, world.skyMid);
+    skyGrad.addColorStop(1, world.skyBot);
+    ctx.fillStyle = skyGrad;
+    ctx.fillRect(0, 0, W, GROUND_Y);
+
+    if (world.sunColor) {
+      ctx.save();
+      const halo = ctx.createRadialGradient(world.sunX, world.sunY, world.sunR * 0.4, world.sunX, world.sunY, world.sunR * 2.8);
+      halo.addColorStop(0, world.sunColor);
+      halo.addColorStop(1, 'rgba(255, 255, 255, 0)');
+      ctx.fillStyle = halo;
+      ctx.beginPath();
+      ctx.arc(world.sunX, world.sunY, world.sunR * 2.8, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = world.sunColor;
+      ctx.beginPath();
+      ctx.arc(world.sunX, world.sunY, world.sunR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    ctx.save();
+    ctx.fillStyle = world.cloudColor;
+    CLOUDS.forEach(c => {
+      c.x += c.speed + world.windX * 0.12;
+      if (c.x > W + 180) c.x = -180;
+      if (c.x < -180) c.x = W + 180;
+
+      const s = c.scale;
+      ctx.beginPath();
+      ctx.arc(c.x, c.y, 34 * s, 0, Math.PI * 2);
+      ctx.arc(c.x + 32 * s, c.y - 12 * s, 42 * s, 0, Math.PI * 2);
+      ctx.arc(c.x + 70 * s, c.y - 4 * s, 36 * s, 0, Math.PI * 2);
+      ctx.arc(c.x + 102 * s, c.y + 8 * s, 28 * s, 0, Math.PI * 2);
+      ctx.fill();
+    });
+    ctx.restore();
+
+    ctx.save();
+    const horizonY = GROUND_Y - 12;
+    SKYLINE_BUILDINGS.forEach(b => {
+      const topY = horizonY - b.h;
+      ctx.fillStyle = world.citySilhouette;
+      ctx.fillRect(b.x, topY, b.w, b.h + 16);
+
+      if (b.hasSpire) {
+        ctx.beginPath();
+        ctx.moveTo(b.x + b.w * 0.5 - 4, topY);
+        ctx.lineTo(b.x + b.w * 0.5, topY - 46);
+        ctx.lineTo(b.x + b.w * 0.5 + 4, topY);
+        ctx.closePath();
+        ctx.fill();
+      } else if (b.hasRoofTank) {
+        ctx.fillRect(b.x + 14, topY - 22, 22, 16);
+        ctx.fillRect(b.x + 18, topY - 6, 3, 6);
+        ctx.fillRect(b.x + 29, topY - 6, 3, 6);
+      }
+
+      ctx.fillStyle = world.cityWindow;
+      let maskIdx = 0;
+      for (let r = 0; r < b.rows; r++) {
+        for (let c = 0; c < b.cols; c++) {
+          if (b.litMask[maskIdx++]) {
+            ctx.fillRect(b.x + 10 + c * 18, topY + 14 + r * 24, 9, 13);
+          }
+        }
+      }
+    });
+    ctx.restore();
+
+    if (world.hasSea) {
+      const sStart = world.shoreStartX;
+      const sEnd = world.shoreEndX;
+
+      ctx.fillStyle = world.turf;
+      ctx.fillRect(0, GROUND_Y, sStart, 24);
+      ctx.fillStyle = world.soil;
+      ctx.fillRect(0, GROUND_Y + 24, sStart, H - GROUND_Y - 24);
+
+      ctx.fillStyle = world.turf;
+      ctx.fillRect(sEnd, GROUND_Y, W - sEnd, 24);
+      ctx.fillStyle = world.soil;
+      ctx.fillRect(sEnd, GROUND_Y + 24, W - sEnd, H - GROUND_Y - 24);
+
+      ctx.fillStyle = world.shoreTop;
+      ctx.beginPath();
+      ctx.moveTo(sStart - 28, GROUND_Y);
+      ctx.lineTo(sStart + 58, GROUND_Y + 42);
+      ctx.lineTo(sStart + 58, H);
+      ctx.lineTo(sStart - 28, H);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.moveTo(sEnd + 28, GROUND_Y);
+      ctx.lineTo(sEnd - 58, GROUND_Y + 42);
+      ctx.lineTo(sEnd - 58, H);
+      ctx.lineTo(sEnd + 28, H);
+      ctx.closePath();
+      ctx.fill();
+
+      const seaLeft = sStart + 34;
+      const seaRight = sEnd - 34;
+      const waterSurfaceY = GROUND_Y + 12;
+
+      const seaGrad = ctx.createLinearGradient(0, waterSurfaceY, 0, H);
+      seaGrad.addColorStop(0, world.seaTop);
+      seaGrad.addColorStop(1, world.seaBot);
+      ctx.fillStyle = seaGrad;
+
+      ctx.beginPath();
+      ctx.moveTo(seaLeft, H);
+      ctx.lineTo(seaLeft, waterSurfaceY);
+      for (let wx = seaLeft; wx <= seaRight; wx += 16) {
+        const waveY = waterSurfaceY + Math.sin(wx * 0.035 + frameTick * 0.07) * 5;
+        ctx.lineTo(wx, waveY);
+      }
+      ctx.lineTo(seaRight, H);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.strokeStyle = world.foamColor;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      for (let wx = seaLeft; wx <= seaRight; wx += 16) {
+        const waveY = waterSurfaceY + Math.sin(wx * 0.035 + frameTick * 0.07) * 5;
+        if (wx === seaLeft) ctx.moveTo(wx, waveY);
+        else ctx.lineTo(wx, waveY);
+      }
+      ctx.stroke();
+
+      const buoyX = (seaLeft + seaRight) * 0.5;
+      const buoyY = waterSurfaceY + Math.sin(buoyX * 0.035 + frameTick * 0.07) * 5 - 10;
+      ctx.fillStyle = '#ef4444';
+      ctx.beginPath();
+      ctx.arc(buoyX, buoyY + 8, 12, Math.PI, 0);
+      ctx.fill();
+      ctx.fillStyle = '#facc15';
+      ctx.fillRect(buoyX - 3, buoyY - 12, 6, 14);
+    } else {
+      ctx.fillStyle = world.turf;
+      ctx.fillRect(0, GROUND_Y, W, 24);
+      ctx.fillStyle = world.soil;
+      ctx.fillRect(0, GROUND_Y + 24, W, H - GROUND_Y - 24);
+    }
+  }
+
+  function drawWeatherOverlay() {
+    const world = WORLDS[Math.floor(currentLevelIdx / 20)];
+    if (world.weather === 'CLEAR') return;
+
+    ctx.save();
+    if (world.weather === 'RAIN' || world.weather === 'HEAVY_RAIN') {
+      const count = world.weather === 'HEAVY_RAIN' ? WEATHER_PARTICLES.length : 105;
+      ctx.strokeStyle = 'rgba(186, 230, 253, 0.48)';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      for (let i = 0; i < count; i++) {
+        const p = WEATHER_PARTICLES[i];
+        p.y += p.speedY * 2.6;
+        p.x += world.windX * 2.2;
+        if (p.y > GROUND_Y + 12) {
+          p.y = -20;
+          p.x = (p.x + W) % W;
+        }
+        ctx.moveTo(p.x, p.y);
+        ctx.lineTo(p.x + world.windX * 3.2, p.y + 22);
+      }
+      ctx.stroke();
+    } else if (world.weather === 'SNOW') {
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+      for (let i = 0; i < WEATHER_PARTICLES.length; i++) {
+        const p = WEATHER_PARTICLES[i];
+        p.y += p.speedY * 0.42;
+        p.x += world.windX + Math.sin(frameTick * 0.03 + p.driftPhase) * 0.9;
+        if (p.y > GROUND_Y + 8) {
+          p.y = -12;
+          p.x = (p.x + W) % W;
+        }
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+
+  function drawTrajectoryPreview() {
+    if (gameState !== 'AIMING' || birdQueue.length === 0) return;
+    const vel = getLaunchVelocity();
+    let px = SLING_X;
+    let py = SLING_Y;
+    let vx = vel.vx;
+    let vy = vel.vy;
+
+    for (let i = 1; i <= 26; i++) {
+      vy += 0.48;
+      px += vx;
+      py += vy;
+      if (py >= GROUND_Y) break;
+      ctx.fillStyle = `rgba(255, 255, 255, ${0.85 - i * 0.028})`;
+      ctx.beginPath();
+      ctx.arc(px, py, Math.max(3, 8 - i * 0.18), 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  function drawSlingshotAndQueue() {
+    ctx.strokeStyle = '#78350f';
+    ctx.lineWidth = 16;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(SLING_X, GROUND_Y);
+    ctx.lineTo(SLING_X, SLING_Y + 55);
+    ctx.lineTo(SLING_X - 24, SLING_Y - 10);
+    ctx.stroke();
+
+    birdQueue.forEach((typeKey, idx) => {
+      const spec = BIRD_TYPES[typeKey];
+      const qx = SLING_X - 85 - idx * 62;
+      const qy = GROUND_Y - spec.radius;
+      drawBirdSprite(qx, qy, spec.radius, spec);
+    });
+
+    if (gameState === 'AIMING' && birdQueue.length > 0) {
+      const currentSpec = BIRD_TYPES[birdQueue[0]];
+      const rad = (aimAngleDeg * Math.PI) / 180;
+      const pullDist = (aimPowerPct / 100) * 65;
+      const bx = SLING_X - Math.cos(rad) * pullDist;
+      const by = SLING_Y + Math.sin(rad) * pullDist;
+
+      ctx.strokeStyle = '#451a03';
+      ctx.lineWidth = 7;
+      ctx.beginPath();
+      ctx.moveTo(SLING_X - 22, SLING_Y - 8);
+      ctx.lineTo(bx, by);
+      ctx.lineTo(SLING_X + 22, SLING_Y - 8);
+      ctx.stroke();
+
+      drawBirdSprite(bx, by, currentSpec.radius, currentSpec);
+    }
+
+    ctx.strokeStyle = '#92400e';
+    ctx.lineWidth = 16;
+    ctx.beginPath();
+    ctx.moveTo(SLING_X, SLING_Y + 55);
+    ctx.lineTo(SLING_X + 24, SLING_Y - 10);
+    ctx.stroke();
+  }
+
+  function drawBirdSprite(x, y, r, spec) {
+    ctx.save();
+    ctx.fillStyle = spec.color;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = spec.accent;
+    ctx.stroke();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(x + r * 0.35, y - r * 0.18, r * 0.24, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#0f172a';
+    ctx.beginPath();
+    ctx.arc(x + r * 0.42, y - r * 0.18, r * 0.11, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#f59e0b';
+    ctx.beginPath();
+    ctx.moveTo(x + r * 0.85, y - r * 0.05);
+    ctx.lineTo(x + r * 1.35, y + r * 0.12);
+    ctx.lineTo(x + r * 0.85, y + r * 0.28);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawCagedTargetBird(t) {
+    if (t.chirpTimer > 0) t.chirpTimer--;
+    if (t.hurtTimer > 0) t.hurtTimer--;
+    if (t.hurtSoundCooldown > 0) t.hurtSoundCooldown--;
+
+    const chirpHop = t.chirpTimer > 0 ? -Math.abs(Math.sin(t.chirpTimer * 0.45)) * 6 : 0;
+    const hurtShakeX = t.hurtTimer > 0 ? Math.sin(t.hurtTimer * 1.8) * 4 : 0;
+    const bobY = t.y + Math.sin(t.bobPhase) * 1.6 + chirpHop;
+    const drawX = t.x + hurtShakeX;
+    const r = t.r;
+    const spec = t.spec;
+
+    ctx.save();
+    ctx.fillStyle = t.hurtTimer > 0 && t.hurtTimer % 4 < 2 ? '#ffffff' : spec.color;
+    ctx.beginPath();
+    ctx.arc(drawX, bobY, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.lineWidth = 3.5;
+    ctx.strokeStyle = spec.crest;
+    ctx.stroke();
+
+    if (t.role === 'chief') {
+      ctx.fillStyle = '#facc15';
+      ctx.beginPath();
+      ctx.moveTo(drawX - 10, bobY - r + 2);
+      ctx.lineTo(drawX - 5, bobY - r - 12);
+      ctx.lineTo(drawX, bobY - r - 3);
+      ctx.lineTo(drawX + 5, bobY - r - 12);
+      ctx.lineTo(drawX + 10, bobY - r + 2);
+      ctx.closePath();
+      ctx.fill();
+    } else if (t.role === 'armored') {
+      ctx.strokeStyle = '#cbd5e1';
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.arc(drawX, bobY, r - 2, Math.PI * 1.1, Math.PI * 1.9);
+      ctx.stroke();
+    }
+
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(drawX - r * 0.34, bobY - r * 0.16, r * (t.hurtTimer > 0 ? 0.30 : 0.24), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#0f172a';
+    ctx.beginPath();
+    ctx.arc(drawX - r * 0.40, bobY - r * 0.16, r * 0.11, 0, Math.PI * 2);
+    ctx.fill();
+
+    const beakOpen = (t.chirpTimer > 0 || t.hurtTimer > 0) ? r * 0.16 : 0;
+    ctx.fillStyle = spec.beak;
+    ctx.beginPath();
+    ctx.moveTo(drawX - r * 0.85, bobY - r * 0.05);
+    ctx.lineTo(drawX - r * 1.34, bobY + r * 0.08 - beakOpen);
+    ctx.lineTo(drawX - r * 0.85, bobY + r * 0.14);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.moveTo(drawX - r * 0.85, bobY + r * 0.14);
+    ctx.lineTo(drawX - r * 1.28, bobY + r * 0.18 + beakOpen);
+    ctx.lineTo(drawX - r * 0.85, bobY + r * 0.30);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.strokeStyle = 'rgba(248, 250, 252, 0.42)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(drawX, bobY, r + 4, 0, Math.PI * 2);
+    ctx.moveTo(drawX - r * 0.45, bobY - r - 2);
+    ctx.lineTo(drawX - r * 0.45, bobY + r + 2);
+    ctx.moveTo(drawX + r * 0.45, bobY - r - 2);
+    ctx.lineTo(drawX + r * 0.45, bobY + r + 2);
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  function drawBlocksAndTargets() {
+    blocks.forEach(blk => {
+      const m = MATERIALS[blk.mat];
+      const damageRatio = blk.hp / blk.maxHp;
+      ctx.save();
+      ctx.fillStyle = m.color;
+      ctx.fillRect(blk.x, blk.y, blk.w, blk.h);
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = m.border;
+      ctx.strokeRect(blk.x, blk.y, blk.w, blk.h);
+
+      if (blk.mat === 'tnt') {
+        ctx.fillStyle = '#7f1d1d';
+        ctx.fillRect(blk.x + 4, blk.y + 8, blk.w - 8, 10);
+        ctx.fillRect(blk.x + 4, blk.y + blk.h - 18, blk.w - 8, 10);
+        ctx.fillStyle = '#fef08a';
+        ctx.font = 'bold 16px Segoe UI, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('TNT', blk.x + blk.w / 2, blk.y + blk.h / 2 + 6);
+      } else if (blk.mat === 'iron') {
+        ctx.fillStyle = '#cbd5e1';
+        ctx.beginPath();
+        ctx.arc(blk.x + 7, blk.y + 7, 2.5, 0, Math.PI * 2);
+        ctx.arc(blk.x + blk.w - 7, blk.y + 7, 2.5, 0, Math.PI * 2);
+        ctx.arc(blk.x + 7, blk.y + blk.h - 7, 2.5, 0, Math.PI * 2);
+        ctx.arc(blk.x + blk.w - 7, blk.y + blk.h - 7, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      if (blk.mat !== 'tnt' && damageRatio < 0.65) {
+        ctx.strokeStyle = 'rgba(248, 250, 252, 0.65)';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(blk.x + blk.w * 0.2, blk.y + blk.h * 0.2);
+        ctx.lineTo(blk.x + blk.w * 0.6, blk.y + blk.h * 0.55);
+        ctx.lineTo(blk.x + blk.w * 0.35, blk.y + blk.h * 0.85);
+        ctx.stroke();
+      }
+      ctx.restore();
+    });
+
+    targets.forEach(t => {
+      if (!t.alive) return;
+      drawCagedTargetBird(t);
+    });
+  }
+
+  function drawActiveEntities() {
+    activeBirds.forEach(b => {
+      if (!b.alive) return;
+      b.trail.forEach((pt, idx) => {
+        ctx.fillStyle = `rgba(255,255,255,${(idx / b.trail.length) * 0.45})`;
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, 4, 0, Math.PI * 2);
+        ctx.fill();
+      });
+      drawBirdSprite(b.x, b.y, b.radius, b.spec);
+    });
+
+    shockwaves.forEach(s => {
+      ctx.save();
+      ctx.strokeStyle = s.color || `rgba(251, 146, 60, ${s.alpha})`;
+      ctx.globalAlpha = Math.max(0, s.alpha);
+      ctx.lineWidth = 10;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    });
+
+    particles.forEach(p => {
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+      ctx.fill();
+    });
+
+    waterSplashes = waterSplashes.filter(ws => {
+      ws.x += ws.vx;
+      ws.y += ws.vy;
+      ws.vy += 0.38;
+      ws.life--;
+      ctx.fillStyle = 'rgba(224, 242, 254, 0.85)';
+      ctx.beginPath();
+      ctx.arc(ws.x, ws.y, ws.r, 0, Math.PI * 2);
+      ctx.fill();
+      return ws.life > 0;
+    });
+
+    speechBubbles = speechBubbles.filter(sb => {
+      sb.y -= 0.7;
+      sb.life--;
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, sb.life / 14);
+      ctx.font = 'bold 20px Segoe UI, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.82)';
+      const w = ctx.measureText(sb.text).width + 18;
+      ctx.beginPath();
+      ctx.roundRect(sb.x - w / 2, sb.y - 20, w, 28, 10);
+      ctx.fill();
+      ctx.fillStyle = sb.color;
+      ctx.fillText(sb.text, sb.x, sb.y);
+      ctx.restore();
+      return sb.life > 0;
+    });
+  }
+
+  function drawTVHUD() {
+    const lvl = LEVELS[currentLevelIdx];
+
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
+    ctx.beginPath();
+    ctx.roundRect(36, 28, 560, 118, 16);
+    ctx.fill();
+
+    ctx.fillStyle = lvl.difficulty === 'BOSS' ? '#ef4444' : lvl.difficulty === 'HARD' ? '#fb923c' : '#38bdf8';
+    ctx.font = 'bold 28px Segoe UI, sans-serif';
+    const badge = lvl.difficulty !== 'NORMAL' ? ` [${lvl.difficulty}]` : '';
+    ctx.fillText(`LVL ${lvl.id}/100: ${lvl.name.split('. ')[1]}${badge}`, 60, 74);
+
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = 'bold 24px Segoe UI, sans-serif';
+    ctx.fillText(`SCORE: ${score}  |  CAGED BIRDS: ${targets.filter(t => t.alive).length}  |  ★ ${clearedLevels.size}/100`, 60, 120);
+
+    let activeSpec = null;
+    let canTrigger = false;
+
+    if (gameState === 'AIMING' && birdQueue.length > 0) {
+      activeSpec = BIRD_TYPES[birdQueue[0]];
+    } else if (gameState === 'FLYING') {
+      const flying = activeBirds.find(b => b.alive && !b.abilityUsed && b.typeKey !== 'RED');
+      if (flying) {
+        activeSpec = flying.spec;
+        canTrigger = true;
+      }
+    }
+
+    if (activeSpec) {
+      ctx.fillStyle = canTrigger ? 'rgba(234, 88, 12, 0.92)' : 'rgba(15, 23, 42, 0.78)';
+      ctx.beginPath();
+      ctx.roundRect(630, 28, 620, 118, 16);
+      ctx.fill();
+
+      ctx.fillStyle = '#facc15';
+      ctx.font = 'bold 28px Segoe UI, sans-serif';
+      ctx.fillText(`SLING: ${activeSpec.name.toUpperCase()}`, 660, 74);
+
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 23px Segoe UI, sans-serif';
+      const prompt = canTrigger
+        ? `PRESS [OK] NOW -> ${activeSpec.abilityLabel}!`
+        : `ABILITY: ${activeSpec.abilityLabel} (PRESS [OK] IN FLIGHT)`;
+      ctx.fillText(prompt, 660, 118);
+    }
+
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
+    ctx.beginPath();
+    ctx.roundRect(1284, 28, 600, 118, 16);
+    ctx.fill();
+
+    ctx.fillStyle = '#38bdf8';
+    ctx.font = 'bold 26px Segoe UI, sans-serif';
+    const audioStatus = SoundFX.isMuted() ? 'AUDIO: OFF [M]' : 'AUDIO: ON [M]';
+    ctx.fillText(`ANG: ${aimAngleDeg}°  |  PWR: ${aimPowerPct}%  |  ${audioStatus}`, 1310, 74);
+
+    ctx.fillStyle = '#cbd5e1';
+    ctx.font = '21px Segoe UI, sans-serif';
+    ctx.fillText(`D-Pad: Aim  |  OK: Fire/Ability  |  Back: 100 Levels`, 1310, 118);
+  }
+
+  // Modal UI for 100-Level Paginated Selector & End-of-Round
+  const overlayModal = document.getElementById('overlayModal');
+  const modalTitle = document.getElementById('modalTitle');
+  const modalSubtitle = document.getElementById('modalSubtitle');
+  const worldTabs = document.getElementById('worldTabs');
+  const levelGrid = document.getElementById('levelGrid');
+  const modalActions = document.getElementById('modalActions');
+
+  function updateModalFocus() {
+    modalButtons.forEach((btn, idx) => {
+      btn.classList.toggle('focused', idx === modalFocusIdx);
+      if (idx === modalFocusIdx) btn.focus();
+    });
+  }
+
+  function hideModal() {
+    overlayModal.classList.add('hidden');
+    modalMode = 'NONE';
+    modalButtons = [];
+    canvas.focus();
+  }
+
+  function renderLevelSelectPage(pageIdx) {
+    const totalPages = Math.ceil(LEVELS.length / LEVELS_PER_PAGE);
+    modalPage = ((pageIdx % totalPages) + totalPages) % totalPages;
+    const startIdx = modalPage * LEVELS_PER_PAGE;
+    const endIdx = Math.min(startIdx + LEVELS_PER_PAGE, LEVELS.length);
+    const worldIdx = Math.floor(startIdx / 20);
+    const nextToUnlock = getHighestUnlockedIndex() + 1;
+
+    modalTitle.textContent = `SKY SLINGERS — LEVELS ${startIdx + 1} TO ${endIdx} (OF 100)`;
+    modalSubtitle.textContent = `${WORLDS[worldIdx].name}  |  Cleared: ${clearedLevels.size}/100  |  Frontier: Level ${nextToUnlock}`;
+
+    worldTabs.innerHTML = '';
+    WORLDS.forEach((w, wIdx) => {
+      const pill = document.createElement('div');
+      pill.className = `world-pill ${wIdx === worldIdx ? 'active' : ''}`;
+      pill.textContent = `W${wIdx + 1}: ${w.weather === 'SNOW' ? '❄' : w.weather.includes('RAIN') ? '🌧' : '☀'} (${wIdx * 20 + 1}–${(wIdx + 1) * 20})`;
+      worldTabs.appendChild(pill);
+    });
+
+    levelGrid.innerHTML = '';
+    modalActions.innerHTML = '';
+    modalButtons = [];
+
+    for (let i = startIdx; i < endIdx; i++) {
+      const lvl = LEVELS[i];
+      const unlocked = isLevelUnlocked(i);
+      const btn = document.createElement('button');
+      const diffClass = lvl.difficulty === 'BOSS' ? 'boss' : lvl.difficulty === 'HARD' ? 'hard' : '';
+      const clearClass = clearedLevels.has(lvl.id) ? 'cleared' : '';
+      const lockClass = !unlocked ? 'locked' : '';
+      btn.className = `tv-btn ${diffClass} ${clearClass} ${lockClass}`;
+      btn.textContent = unlocked ? lvl.name : `${lvl.id}. LOCKED`;
+      btn.onclick = () => {
+        if (!isLevelUnlocked(i)) {
+          SoundFX.playLocked();
+          modalSubtitle.textContent = `🔒 Level ${lvl.id} is locked! Clear Level ${lvl.id - 1} first.`;
+          return;
+        }
+        SoundFX.playUI();
+        loadLevel(i);
+      };
+      levelGrid.appendChild(btn);
+      modalButtons.push(btn);
+    }
+
+    const prevPageBtn = document.createElement('button');
+    prevPageBtn.className = 'tv-btn action-btn';
+    prevPageBtn.textContent = '◀ PREV 10';
+    prevPageBtn.onclick = () => {
+      SoundFX.playUI();
+      renderLevelSelectPage(modalPage - 1);
+      modalFocusIdx = 10;
+      updateModalFocus();
+    };
+    modalActions.appendChild(prevPageBtn);
+    modalButtons.push(prevPageBtn);
+
+    const nextPageBtn = document.createElement('button');
+    nextPageBtn.className = 'tv-btn action-btn';
+    nextPageBtn.textContent = 'NEXT 10 ▶';
+    nextPageBtn.onclick = () => {
+      SoundFX.playUI();
+      renderLevelSelectPage(modalPage + 1);
+      modalFocusIdx = 11;
+      updateModalFocus();
+    };
+    modalActions.appendChild(nextPageBtn);
+    modalButtons.push(nextPageBtn);
+
+    const resumeBtn = document.createElement('button');
+    resumeBtn.className = 'tv-btn action-btn';
+    resumeBtn.textContent = 'RESUME';
+    resumeBtn.onclick = () => {
+      SoundFX.playUI();
+      hideModal();
+      gameState = 'AIMING';
+    };
+    modalActions.appendChild(resumeBtn);
+    modalButtons.push(resumeBtn);
+
+    updateModalFocus();
+  }
+
+  function openLevelSelect() {
+    SoundFX.playUI();
+    gameState = 'LEVEL_SELECT';
+    modalMode = 'LEVEL_SELECT';
+    const initialPage = Math.floor(currentLevelIdx / LEVELS_PER_PAGE);
+    modalFocusIdx = currentLevelIdx % LEVELS_PER_PAGE;
+    renderLevelSelectPage(initialPage);
+    overlayModal.classList.remove('hidden');
+  }
+
+  function openEndModal(won) {
+    gameState = 'LEVEL_END';
+    modalMode = won ? 'WIN' : 'LOSE';
+    const lvl = LEVELS[currentLevelIdx];
+    const nextIdx = currentLevelIdx + 1;
+    const nextUnlocked = nextIdx < LEVELS.length && isLevelUnlocked(nextIdx);
+
+    modalTitle.textContent = won ? `LEVEL ${lvl.id} CLEARED!` : `LEVEL ${lvl.id} — OUT OF BIRDS!`;
+    modalSubtitle.textContent = won
+      ? `Final Score: ${score}  |  ${nextUnlocked ? `Level ${lvl.id + 1} Unlocked!` : 'All 100 Fortresses Cleared!'}`
+      : `Caged Birds Remaining: ${targets.filter(t => t.alive).length} — Clear Level ${lvl.id} to unlock Level ${lvl.id + 1}!`;
+
+    worldTabs.innerHTML = '';
+    levelGrid.innerHTML = '';
+    modalActions.innerHTML = '';
+    modalButtons = [];
+
+    if (won && nextUnlocked) {
+      const nextBtn = document.createElement('button');
+      nextBtn.className = 'tv-btn action-btn';
+      nextBtn.textContent = `NEXT (LVL ${lvl.id + 1})`;
+      nextBtn.onclick = () => {
+        SoundFX.playUI();
+        loadLevel(nextIdx);
+      };
+      modalActions.appendChild(nextBtn);
+      modalButtons.push(nextBtn);
+    }
+
+    const retryBtn = document.createElement('button');
+    retryBtn.className = 'tv-btn action-btn';
+    retryBtn.textContent = 'RETRY LEVEL';
+    retryBtn.onclick = () => {
+      SoundFX.playUI();
+      loadLevel(currentLevelIdx);
+    };
+    modalActions.appendChild(retryBtn);
+    modalButtons.push(retryBtn);
+
+    const levelsBtn = document.createElement('button');
+    levelsBtn.className = 'tv-btn action-btn';
+    levelsBtn.textContent = 'ALL 100 LEVELS';
+    levelsBtn.onclick = () => openLevelSelect();
+    modalActions.appendChild(levelsBtn);
+    modalButtons.push(levelsBtn);
+
+    modalFocusIdx = 0;
+    overlayModal.classList.remove('hidden');
+    updateModalFocus();
+  }
+
+  // Unified Remote Control Handler (accepts both DOM KeyboardEvent and Native Android Bridge)
+  function handleRemoteKey(keyCode, keyName = '') {
+    SoundFX.init();
+
+    const isUp = keyName === 'ArrowUp' || keyName === 'Up' || keyCode === 19 || keyCode === 38;
+    const isDown = keyName === 'ArrowDown' || keyName === 'Down' || keyCode === 20 || keyCode === 40;
+    const isLeft = keyName === 'ArrowLeft' || keyName === 'Left' || keyCode === 21 || keyCode === 37;
+    const isRight = keyName === 'ArrowRight' || keyName === 'Right' || keyCode === 22 || keyCode === 39;
+    const isSelect =
+      keyName === 'Enter' || keyName === ' ' || keyName === 'Select' || keyName === 'DPadCenter' ||
+      keyCode === 13 || keyCode === 23 || keyCode === 66 || keyCode === 96 || keyCode === 109;
+    const isBack =
+      keyName === 'Escape' || keyName === 'Backspace' || keyName === 'GoBack' ||
+      keyCode === 4 || keyCode === 27 || keyCode === 111;
+    const isMute = keyName === 'm' || keyName === 'M' || keyName === 'AudioVolumeMute' || keyCode === 164;
+    const isRetry = keyName === 'r' || keyName === 'R' || keyCode === 46;
+
+    if (isMute) {
+      SoundFX.toggleMute();
+      return true;
+    }
+
+    // Modal Navigation
+    if (gameState === 'LEVEL_SELECT' || gameState === 'LEVEL_END') {
+      if (isRight || isDown) {
+        modalFocusIdx = (modalFocusIdx + 1) % modalButtons.length;
+        SoundFX.playAimTick(1.15);
+        updateModalFocus();
+        return true;
+      } else if (isLeft || isUp) {
+        modalFocusIdx = (modalFocusIdx - 1 + modalButtons.length) % modalButtons.length;
+        SoundFX.playAimTick(0.95);
+        updateModalFocus();
+        return true;
+      } else if (isSelect) {
+        modalButtons[modalFocusIdx]?.click();
+        return true;
+      } else if (isBack && gameState === 'LEVEL_SELECT') {
+        SoundFX.playUI();
+        hideModal();
+        gameState = 'AIMING';
+        return true;
+      }
+      return false;
+    }
+
+    // Gameplay Controls
+    if (isBack) {
+      openLevelSelect();
+      return true;
+    }
+
+    if (isRetry) {
+      SoundFX.playUI();
+      loadLevel(currentLevelIdx);
+      return true;
+    }
+
+    if (gameState === 'AIMING') {
+      if (isUp) {
+        aimAngleDeg = Math.min(80, aimAngleDeg + 2);
+        SoundFX.playAimTick(0.8 + aimAngleDeg / 100);
+        return true;
+      }
+      if (isDown) {
+        aimAngleDeg = Math.max(10, aimAngleDeg - 2);
+        SoundFX.playAimTick(0.8 + aimAngleDeg / 100);
+        return true;
+      }
+      if (isRight) {
+        aimPowerPct = Math.min(100, aimPowerPct + 3);
+        SoundFX.playAimTick(0.75 + aimPowerPct / 110);
+        return true;
+      }
+      if (isLeft) {
+        aimPowerPct = Math.max(30, aimPowerPct - 3);
+        SoundFX.playAimTick(0.75 + aimPowerPct / 110);
+        return true;
+      }
+      if (isSelect) {
+        launchNextBird();
+        return true;
+      }
+    } else if (gameState === 'FLYING') {
+      if (isSelect) {
+        activeBirds.forEach(b => {
+          if (b.alive && !b.abilityUsed) activateBirdAbility(b);
+        });
+        return true;
+      }
+    }
+    return false;
+  }
+
+  // Global hook invoked directly by MainActivity.java dispatchKeyEvent on Mi TV
+  window.__handleTVRemoteKey = (keyCode, keyName) => {
+    handleRemoteKey(keyCode, keyName);
+  };
+
+  window.addEventListener('keydown', (e) => {
+    const code = e.keyCode || e.which || 0;
+    const handled = handleRemoteKey(code, e.key || '');
+    if (handled) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  }, true);
+
+  // Main Animation Loop
+  function gameLoop() {
+    frameTick++;
+    updateAmbientBirdChirps();
+
+    if (gameState === 'FLYING' || gameState === 'SETTLING') {
+      updatePhysics();
+    }
+
+    drawBackground();
+    drawTrajectoryPreview();
+    drawSlingshotAndQueue();
+    drawBlocksAndTargets();
+    drawActiveEntities();
+    drawWeatherOverlay();
+    drawTVHUD();
+
+    requestAnimationFrame(gameLoop);
+  }
+
+  loadLevel(getHighestUnlockedIndex());
+  requestAnimationFrame(gameLoop);
+})();
+</script>
+</body>
+</html>
