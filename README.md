@@ -1,8 +1,10 @@
-# Sky Slingers — Mi TV Edition (v2.6 — Chirping Caged Birds & Vocal Impact Audio)
+# Sky Slingers — Mi TV Edition (v2.7 — TV Launcher Icon & Native Remote Control Fix)
 
-100% offline, ad-free 2D physics catapult game built for Android TV / Mi TV D-Pad remotes.
+100% offline, ad-free 2D physics catapult game built specifically for Android TV / Mi TV.
 
-## What's New in v2.6
-- **Live Chirping Birds Inside Complex Buildings (`SoundFX.playBirdChirp`):** Caged rival birds (**Sentry**, **Armored**, and **Chief**) perched inside multi-room stone, iron, glass, and wood fortresses periodically hop, open their beaks, and emit melodic chirps (`TWEET!`, `CHIRRUP!`, `CAW-TWEET!`) with floating speech callouts.
-- **Distinct Vocal Squawks & Cries on Impact (`SoundFX.playBirdHurt` & `playTargetPop`):** When hit by projectiles, falling debris, or TNT shockwaves, caged birds flash, shake, open their beaks wide, and emit role-specific startled squawks (`SQUAWK!`, `BKAAAW!`) before their defeat cry and feather burst when knocked out.
-- **Complete v2.5 Scenic Worlds & Progression:** 100 locked sequential levels (`🔒`), distant city skylines, animated sea waves and sandy shores, rain and snow weather, TNT chain traps, and 100% offline procedural Web Audio.
+## What Was Fixed in v2.7
+1. **Mi TV Home Screen Icon & Leanback Banner (`configure-android-tv.js`):**
+   - Automatically adds `<category android:name="android.intent.category.LEANBACK_LAUNCHER" />` to `AndroidManifest.xml` so **Sky Slingers** appears directly in your Mi TV Apps row/drawer without needing a sideload launcher.
+   - Adds `android:banner="@drawable/tv_banner"` (320×180dp TV banner) and declares `android.hardware.touchscreen` `android:required="false"`.
+2. **Native Android Remote Key Interception (`MainActivity.java`):**
+   - Overrides `dispatchKeyEvent` in `BridgeActivity` to intercept Mi TV D-Pad (`Up`/`Down`/`Left`/`Right`), `OK` (`KEYCODE_DPAD_CENTER` / `KEYCODE_ENTER`), `Back` (`KEYCODE_BACK`), and `Mute` keys at the native Android layer and forward them straight into `window.__handleTVRemoteKey(...)` inside the WebView—preventing Android TV's focus manager from swallowing remote presses or exiting the app unexpectedly on `Back`.

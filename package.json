@@ -1,7 +1,7 @@
 {
   "name": "sky-slingers-tv",
-  "version": "2.6.0",
-  "description": "Offline ad-free Mi TV physics catapult game with 100 hard fortresses, chirping caged birds that squawk on hit, scenic coastal cityscapes, animated sea waves & shores, rain/snow weather, sequential level locking, and procedural Web Audio",
+  "version": "2.7.0",
+  "description": "Offline ad-free Mi TV physics catapult game with Android TV Leanback launcher banner, native D-Pad remote dispatch, 100 hard fortresses, chirping caged birds, scenic worlds, and procedural Web Audio",
   "scripts": {
     "build": "echo 'Static offline HTML5 build ready in www/'"
   },
