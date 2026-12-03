@@ -1,7 +1,7 @@
 {
   "name": "sky-slingers-tv",
-  "version": "2.7.0",
-  "description": "Offline ad-free Mi TV physics catapult game with Android TV Leanback launcher banner, native D-Pad remote dispatch, 100 hard fortresses, chirping caged birds, scenic worlds, and procedural Web Audio",
+  "version": "2.9.0",
+  "description": "Offline ad-free Mi TV physics catapult game with custom Android TV app icon & banner, deterministic APK signing, native D-Pad remote dispatch, 100 fortresses, and procedural Web Audio",
   "scripts": {
     "build": "echo 'Static offline HTML5 build ready in www/'"
   },
