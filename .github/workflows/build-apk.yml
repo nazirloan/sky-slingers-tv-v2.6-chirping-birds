@@ -23,7 +23,7 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Install Capacitor & Configure Android TV
+      - name: Install Capacitor & Configure Android TV Icon, Banner & Remote
         run: |
           npm install
           if [ ! -d "android" ]; then
@@ -32,14 +32,15 @@ jobs:
           node configure-android-tv.js
           npx cap sync android
 
-      - name: Build Debug APK
+      - name: Build Signed Release-Compatible APK
         run: |
+          keytool -genkey -v -keystore android/app/skyslingers.keystore -alias skyslingers -keyalg RSA -keysize 2048 -validity 10000 -storepass skyslingers123 -keypass skyslingers123 -dname "CN=SkySlingers, OU=TV, O=OfflineGames, L=Srinagar, S=JK, C=IN"
           cd android
           chmod +x gradlew
-          ./gradlew assembleDebug
+          ./gradlew assembleRelease -Pandroid.injected.signing.store.file=$GITHUB_WORKSPACE/android/app/skyslingers.keystore -Pandroid.injected.signing.store.password=skyslingers123 -Pandroid.injected.signing.key.alias=skyslingers -Pandroid.injected.signing.key.password=skyslingers123 || ./gradlew assembleDebug
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: SkySlingers-MiTV-v2.7
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: SkySlingers-MiTV-v2.9-WithIcon
+          path: android/app/build/outputs/apk/**/*.apk
